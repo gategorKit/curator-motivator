@@ -1,0 +1,998 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Куратор · Профильная математика — мотивашки и рассылки</title>
+    <meta
+      name="description"
+      content="Инструмент куратора: анализ пробников ЕГЭ, точная шкала перевода баллов, персональные мотивашки и рассылки ВК."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%233E7BFA'/%3E%3Cstop offset='1' stop-color='%2322D3EE'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='%230B1226'/%3E%3Ctext x='32' y='44' font-size='36' text-anchor='middle' fill='url(%23g)' font-family='Arial'%3E%E2%88%91%3C/text%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="css/tokens.css" />
+    <link rel="stylesheet" href="css/base.css" />
+    <link rel="stylesheet" href="css/app.css" />
+  </head>
+  <body>
+    <div class="bg-grid" aria-hidden="true"></div>
+    <div class="aurora a1" aria-hidden="true"></div>
+    <div class="aurora a2" aria-hidden="true"></div>
+    <div class="aurora a3" aria-hidden="true"></div>
+    <div class="glyphs" aria-hidden="true">
+      <span data-depth="0.06" style="top: 12%; left: 4%">∑</span>
+      <span data-depth="0.12" style="top: 30%; right: 6%">∫</span>
+      <span data-depth="0.05" style="top: 58%; left: 8%">√</span>
+      <span data-depth="0.10" style="top: 74%; right: 12%">π</span>
+      <span data-depth="0.08" style="top: 44%; left: 46%">Δ</span>
+      <span data-depth="0.14" style="top: 86%; left: 30%">∞</span>
+      <span data-depth="0.07" style="top: 8%; right: 30%">≈</span>
+    </div>
+    <div class="grain" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">∑</div>
+        <div class="brand-text">
+          <strong>Куратор</strong>
+          <span>Профильная математика · ЕГЭ</span>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span class="block-pill" id="blockPill">Блок 4 · Декабрь</span>
+        <div
+          class="seg"
+          id="curatorGender"
+          role="group"
+          aria-label="Пол куратора"
+        >
+          <button type="button" data-g="f" class="on">👧 Девушка</button>
+          <button type="button" data-g="m">👦 Парень</button>
+        </div>
+        <span class="vk-dot" id="vkDot" title="Статус ключа ВК"
+          ><i></i><b>ВК</b></span
+        >
+      </div>
+    </header>
+
+    <nav class="tabs" id="tabs">
+      <button type="button" data-view="motivate" class="on">
+        🌟 Мотивашки
+      </button>
+      <button type="button" data-view="redzone">📨 Красная зона</button>
+      <button type="button" data-view="payments">💰 Оплаты</button>
+      <button type="button" data-view="guide">📖 Гайд</button>
+    </nav>
+
+    <main>
+      <!-- ================= МОТИВАШКИ ================= -->
+      <section class="view on" id="view-motivate">
+        <div class="hero reveal">
+          <div class="hero-text">
+            <h1 id="heroTitle">Мотивашки · Блок 4</h1>
+            <p id="heroSub">
+              Декабрь · стереометрия №14 · предновогодний рывок
+            </p>
+          </div>
+          <div class="hero-stats">
+            <div class="hstat">
+              <b id="statStudents">0</b><span>учеников</span>
+            </div>
+            <div class="hstat">
+              <b id="statAvg">—</b><span>средний тест. балл</span>
+            </div>
+            <div class="hstat">
+              <b id="statDelta">—</b><span>средняя динамика</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="layout">
+          <aside class="rail">
+            <div class="panel reveal">
+              <h3>🔑 Ключ сообщества ВК</h3>
+              <p class="hint">
+                Управление → Работа с API → Создать ключ.
+                <b class="warn-text">Отметь ВСЕ галочки</b> — иначе рассылка
+                будет падать с ошибкой доступа.
+              </p>
+              <div class="token-row">
+                <input
+                  type="password"
+                  id="tokenInput"
+                  placeholder="vk1.a.…"
+                  autocomplete="off"
+                />
+                <button
+                  type="button"
+                  class="icon-btn"
+                  id="tokenEye"
+                  title="Показать/скрыть"
+                >
+                  👁
+                </button>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn" id="tokenSave">
+                  💾 Сохранить
+                </button>
+                <button type="button" class="btn ghost" id="tokenCheck">
+                  ⚡ Проверить связь
+                </button>
+              </div>
+              <p class="hint" id="tokenHint">
+                Ключ хранится только в твоём браузере (localStorage) и никуда не
+                передаётся, кроме api.vk.com.
+              </p>
+            </div>
+
+            <div class="panel reveal">
+              <h3>📚 Блок курса</h3>
+              <div class="block-grid" id="blockGrid"></div>
+              <div class="slot-summary" id="slotSummary"></div>
+            </div>
+
+            <div class="panel reveal">
+              <h3>🎚 Пороги категорий</h3>
+              <label class="range-row"
+                >🏆 Сильный ученик: <b id="strongVal">70</b>
+                <input
+                  type="range"
+                  id="strongRange"
+                  min="50"
+                  max="90"
+                  step="1"
+                  value="70"
+                />
+              </label>
+              <label class="range-row"
+                >📉 Слабый / долги: ниже <b id="weakVal">50</b>
+                <input
+                  type="range"
+                  id="weakRange"
+                  min="30"
+                  max="60"
+                  step="1"
+                  value="50"
+                />
+              </label>
+              <div class="btn-row">
+                <button type="button" class="btn ghost" id="scaleBtn">
+                  📐 Шкала перевода
+                </button>
+                <button type="button" class="btn ghost" id="tplBtn">
+                  ✏️ Шаблоны блока
+                </button>
+              </div>
+              <button
+                type="button"
+                class="btn danger-ghost wide"
+                id="resetBlockBtn"
+              >
+                🗑 Сбросить данные блока
+              </button>
+            </div>
+          </aside>
+
+          <div class="content">
+            <div class="step reveal">
+              <div class="step-head">
+                <span class="step-num">1</span>
+                <h2>Данные пробников из личного кабинета</h2>
+              </div>
+              <p class="hint">
+                Вставь таблицу через <kbd>Ctrl</kbd>+<kbd>V</kbd> или загрузи
+                файл. Номера блоков подставляются автоматически: для блока 4 это
+                блоки <b>1 → 3 → 4</b>.
+              </p>
+              <div class="slots" id="slots"></div>
+              <div class="analyze-row">
+                <button type="button" class="btn primary big" id="analyzeBtn">
+                  🔍 Запустить умный анализ
+                </button>
+                <span class="hint" id="analyzeHint"
+                  >Загрузи текущий блок, чтобы начать.</span
+                >
+              </div>
+            </div>
+
+            <div class="banner danger" id="lostBanner" hidden>
+              🚨 <b>Часть учеников потеряна между блоками.</b> Они были во
+              входном или прошлом пробнике, но отсутствуют в текущем (оплата
+              мамы, не подтянут из ЛК). Строки подсвечены красным — впиши балл и
+              VK ID прямо в таблице.
+              <button type="button" class="btn ghost" id="lostFilterBtn">
+                Показать только потеряшек (<span id="lostCount">0</span>)
+              </button>
+            </div>
+
+            <div class="step reveal" id="tableSection">
+              <div class="step-head">
+                <span class="step-num">2</span>
+                <h2>Проверка учеников и баллов</h2>
+              </div>
+              <div class="scale-note">
+                📐 Первичные баллы (0–32) переводятся в тестовые
+                <b>по точной официальной шкале</b>, без формул и округлений.
+                Наведи на «→ 92», чтобы увидеть строку шкалы. Режим столбца
+                (первичные / тестовые / авто) переключается в карточке загрузки.
+              </div>
+              <div class="toolbar">
+                <input
+                  type="search"
+                  id="searchInput"
+                  placeholder="🔎 Поиск по имени…"
+                />
+                <select id="sortSelect" title="Сортировка">
+                  <option value="name">По имени</option>
+                  <option value="score">По баллу ↓</option>
+                  <option value="delta">По динамике ↓</option>
+                </select>
+                <button type="button" class="btn ghost" id="addStudentBtn">
+                  ➕ Добавить
+                </button>
+                <button type="button" class="btn ghost" id="vkNamesBtn">
+                  👤 Имена из ВК
+                </button>
+                <button type="button" class="btn ghost" id="newbieAutoBtn">
+                  🆕 Найти новеньких
+                </button>
+              </div>
+              <div class="chips" id="filterChips"></div>
+              <div class="table-wrap">
+                <table class="students">
+                  <thead id="studentHead"></thead>
+                  <tbody id="studentBody"></tbody>
+                </table>
+              </div>
+              <div class="generate-row">
+                <label class="check-line"
+                  ><input type="checkbox" id="dimToggle" /> 👶 Обращаться
+                  уменьшительно (Саша, Маша)</label
+                >
+                <button type="button" class="btn primary big" id="generateBtn">
+                  ✨ Сгенерировать мотивашки
+                </button>
+              </div>
+            </div>
+
+            <div class="step reveal" id="cardsSection" hidden>
+              <div class="step-head">
+                <span class="step-num">3</span>
+                <h2>Персональные сообщения</h2>
+                <div class="step-actions">
+                  <button type="button" class="btn ghost" id="copyAllBtn">
+                    📋 Копировать все
+                  </button>
+                  <button type="button" class="btn ghost" id="regenAllBtn">
+                    ⟳ Пересобрать все
+                  </button>
+                </div>
+              </div>
+              <div class="cards" id="cardsGrid"></div>
+
+              <div class="console" id="consoleMotivate">
+                <div class="console-head">⚡ Пульт авто-рассылки ВК</div>
+                <div class="console-grid">
+                  <label
+                    >Задержка, сек <b data-role="delayVal">2.5 с</b>
+                    <input
+                      type="range"
+                      data-role="delay"
+                      min="1"
+                      max="10"
+                      step="0.5"
+                      value="2.5"
+                    />
+                  </label>
+                  <label
+                    >Фото / мем (photo-123_456 или ссылка)
+                    <input
+                      type="text"
+                      data-role="photo"
+                      placeholder="photo-123456_789 — одно на всех"
+                    />
+                  </label>
+                </div>
+                <details class="cat-photos">
+                  <summary>🖼 Фото по категориям (необязательно)</summary>
+                  <div class="cat-photo-grid" data-role="catPhotos"></div>
+                </details>
+                <div class="console-stats">
+                  <span>Получателей: <b data-role="count">0</b></span>
+                  <span>Отправлено: <b data-role="sent">0</b></span>
+                  <span>Ошибок: <b data-role="err">0</b></span>
+                </div>
+                <div class="progress">
+                  <div class="progress-bar" data-role="bar"></div>
+                  <span data-role="pct">0%</span>
+                </div>
+                <div class="btn-row">
+                  <button type="button" class="btn primary" data-role="start">
+                    🚀 Запустить рассылку
+                  </button>
+                  <button
+                    type="button"
+                    class="btn ghost"
+                    data-role="pause"
+                    disabled
+                  >
+                    ⏸ Пауза
+                  </button>
+                  <button
+                    type="button"
+                    class="btn danger-ghost"
+                    data-role="stop"
+                    disabled
+                  >
+                    ⏹ Стоп
+                  </button>
+                  <button type="button" class="btn ghost" data-role="clear">
+                    Очистить лог
+                  </button>
+                </div>
+                <div class="log" data-role="log">
+                  <div class="log-line dim">
+                    ● Live — лог рассылки появится здесь…
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= КРАСНАЯ ЗОНА ================= -->
+      <section class="view" id="view-redzone">
+        <div class="hero reveal">
+          <div class="hero-text">
+            <h1>Красная зона</h1>
+            <p>
+              Срочные напоминания: долги, дедлайны, вебинары. Три источника
+              получателей, живой предпросмотр, антиспам-пауза.
+            </p>
+          </div>
+        </div>
+        <div class="rz-layout">
+          <div class="panel reveal">
+            <h3>👥 Получатели</h3>
+            <div class="btn-row">
+              <button type="button" class="btn" id="rzDialogs">
+                ⚡ Диалоги группы
+              </button>
+              <button type="button" class="btn" id="rzMembers">
+                👥 Подписчики
+              </button>
+              <button type="button" class="btn" id="rzPaste">
+                📋 Ссылки списком
+              </button>
+            </div>
+            <div class="toolbar">
+              <input type="search" id="rzSearch" placeholder="🔎 Поиск…" />
+              <button type="button" class="btn ghost" id="rzSelectAll">
+                Выбрать всех
+              </button>
+              <button type="button" class="btn ghost" id="rzClear">
+                Очистить
+              </button>
+            </div>
+            <div class="rz-count">Выбрано: <b id="rzCount">0</b></div>
+            <div class="rz-list" id="rzList">
+              <p class="hint empty">
+                Список пуст. Загрузи диалоги, подписчиков или вставь ссылки.
+              </p>
+            </div>
+          </div>
+          <div class="panel reveal">
+            <h3>✉️ Текст сообщения</h3>
+            <div class="tag-row" id="rzTags">
+              <button type="button" data-tag="{имя}">{имя}</button>
+              <button type="button" data-tag="{умница|красавчик}">
+                {умница|красавчик}
+              </button>
+              <button type="button" data-tag="{сдала|сдал}">
+                {сдала|сдал}
+              </button>
+              <button type="button" data-tag="{блок}">{блок}</button>
+            </div>
+            <textarea id="rzText" rows="7"></textarea>
+            <div class="preview-duo">
+              <div class="preview">
+                <span>👧 Для девочки (Маша)</span>
+                <p id="rzPreviewF"></p>
+              </div>
+              <div class="preview">
+                <span>👦 Для мальчика (Коля)</span>
+                <p id="rzPreviewM"></p>
+              </div>
+            </div>
+            <label class="file-line"
+              >🖼 Картинка:
+              <input
+                type="text"
+                id="rzPhoto"
+                placeholder="photo-123_456 или ссылка ВК"
+            /></label>
+            <div class="console" id="consoleRedzone">
+              <div class="console-head">⚡ Пульт рассылки</div>
+              <div class="console-grid">
+                <label
+                  >Задержка, сек <b data-role="delayVal">2.5 с</b>
+                  <input
+                    type="range"
+                    data-role="delay"
+                    min="1"
+                    max="10"
+                    step="0.5"
+                    value="2.5"
+                  />
+                </label>
+              </div>
+              <div class="console-stats">
+                <span>Получателей: <b data-role="count">0</b></span>
+                <span>Отправлено: <b data-role="sent">0</b></span>
+                <span>Ошибок: <b data-role="err">0</b></span>
+              </div>
+              <div class="progress">
+                <div class="progress-bar" data-role="bar"></div>
+                <span data-role="pct">0%</span>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn primary" data-role="start">
+                  🚀 Начать
+                </button>
+                <button
+                  type="button"
+                  class="btn ghost"
+                  data-role="pause"
+                  disabled
+                >
+                  ⏸ Пауза
+                </button>
+                <button
+                  type="button"
+                  class="btn danger-ghost"
+                  data-role="stop"
+                  disabled
+                >
+                  ⏹ Стоп
+                </button>
+                <button type="button" class="btn ghost" data-role="clear">
+                  Очистить лог
+                </button>
+              </div>
+              <div class="log" data-role="log">
+                <div class="log-line dim">● Live — лог появится здесь…</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= ОПЛАТЫ ================= -->
+      <section class="view" id="view-payments">
+        <div class="hero reveal">
+          <div class="hero-text">
+            <h1>Рассылка по оплатам</h1>
+            <p>
+              Три шага: файл с таблицей → сверка с диалогами ВК → персональные
+              напоминания с реквизитами.
+            </p>
+          </div>
+        </div>
+
+        <div class="step reveal">
+          <div class="step-head">
+            <span class="step-num">1</span>
+            <h2>Таблица оплат</h2>
+          </div>
+          <div class="pay-drop" id="payDrop">
+            📊 Перетащи сюда <b>.xlsx / .csv</b> (Файл → Скачать → Microsoft
+            Excel) или нажми для выбора
+            <input type="file" id="payFile" accept=".xlsx,.csv" hidden />
+          </div>
+          <textarea
+            id="payPaste"
+            rows="2"
+            placeholder="…или кликни сюда и вставь таблицу через Ctrl+V"
+          ></textarea>
+          <div class="console-stats pay-stats">
+            <span>Всего: <b id="payTotal">0</b></span>
+            <span>⏳ Ожидают: <b id="payWait">0</b></span>
+            <span>✅ Оплачено: <b id="payDone">0</b></span>
+            <span>🚨 Без ID: <b id="payNoId">0</b></span>
+            <button type="button" class="btn ghost" id="payClear">
+              ✕ Очистить
+            </button>
+          </div>
+          <p class="hint" id="payFileStatus">Файл не выбран.</p>
+        </div>
+
+        <div class="banner danger" id="payBanner" hidden>
+          🚨 У части учеников нет подтверждённого VK ID (оплата мамы, никнейм
+          вместо ссылки). Строки подсвечены. Впиши ID вручную или запусти
+          автосверку с диалогами.
+          <button type="button" class="btn ghost" id="payErrFilter">
+            Только ошибки (<span id="payErrCount">0</span>)
+          </button>
+        </div>
+
+        <div class="step reveal">
+          <div class="step-head">
+            <span class="step-num">2</span>
+            <h2>Сверка с диалогами ВК</h2>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn" id="payMatchBtn">
+              ⚡ Найти диалоги ВК (умная связь)
+            </button>
+            <button type="button" class="btn ghost" id="payNamesBtn">
+              👤 Имена из ВК
+            </button>
+          </div>
+          <div class="chips" id="payFilters"></div>
+          <div class="table-wrap">
+            <table class="students pay">
+              <thead>
+                <tr>
+                  <th><input type="checkbox" id="payChkAll" checked /></th>
+                  <th>Ученик</th>
+                  <th>VK ID / ссылка</th>
+                  <th>Связь с диалогом</th>
+                  <th>Статус оплаты</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="payBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="step reveal">
+          <div class="step-head">
+            <span class="step-num">3</span>
+            <h2>Текст и рассылка</h2>
+          </div>
+          <div class="tag-row" id="payTags">
+            <button type="button" data-tag="{имя}">{имя}</button>
+            <button type="button" data-tag="{умница|красавчик}">
+              {умница|красавчик}
+            </button>
+            <button type="button" data-tag="{оплатила|оплатил}">
+              {оплатила|оплатил}
+            </button>
+          </div>
+          <textarea id="payText" rows="6"></textarea>
+          <div class="btn-row">
+            <button type="button" class="btn ghost" id="payResetText">
+              ↺ Текст по умолчанию
+            </button>
+            <label class="file-line grow"
+              >🖼 Реквизиты:
+              <input type="text" id="payPhoto" placeholder="photo-123_456"
+            /></label>
+            <button type="button" class="btn" id="payBuildBtn">
+              ✨ Сформировать предпросмотр
+            </button>
+          </div>
+          <div class="pay-preview" id="payPreview"></div>
+          <div class="console" id="consolePayments">
+            <div class="console-head">💰 Пульт рассылки по оплатам</div>
+            <div class="console-grid">
+              <label
+                >Задержка, сек <b data-role="delayVal">2.5 с</b>
+                <input
+                  type="range"
+                  data-role="delay"
+                  min="1"
+                  max="10"
+                  step="0.5"
+                  value="2.5"
+                />
+              </label>
+            </div>
+            <div class="console-stats">
+              <span>Получателей: <b data-role="count">0</b></span>
+              <span>Отправлено: <b data-role="sent">0</b></span>
+              <span>Ошибок: <b data-role="err">0</b></span>
+            </div>
+            <div class="progress">
+              <div class="progress-bar" data-role="bar"></div>
+              <span data-role="pct">0%</span>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn primary" data-role="start">
+                🚀 Начать
+              </button>
+              <button
+                type="button"
+                class="btn ghost"
+                data-role="pause"
+                disabled
+              >
+                ⏸ Пауза
+              </button>
+              <button
+                type="button"
+                class="btn danger-ghost"
+                data-role="stop"
+                disabled
+              >
+                ⏹ Стоп
+              </button>
+              <button type="button" class="btn ghost" data-role="clear">
+                Очистить лог
+              </button>
+            </div>
+            <div class="log" data-role="log">
+              <div class="log-line dim">● Live — лог появится здесь…</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= ГАЙД ================= -->
+      <section class="view" id="view-guide">
+        <div class="hero reveal">
+          <div class="hero-text">
+            <h1>Гайд куратора</h1>
+            <p>
+              Как считаются баллы, как работают блоки и шаблоны, как подключить
+              ВК без ошибок.
+            </p>
+          </div>
+        </div>
+        <div class="guide">
+          <div class="panel paper reveal">
+            <h3>📐 Как считаются баллы (главное исправление)</h3>
+            <p>
+              В профильной математике ЕГЭ есть <b>первичные</b> баллы (0–32: 12
+              за первую часть + 20 за вторую) и <b>тестовые</b> (0–100). Перевод
+              между ними — <b>не линейная формула</b>, а официальная таблица
+              ФИПИ/Рособрнадзора. Любая формула вида «первичные × 100 / 32» даёт
+              ошибки: например, 23 первичных — это <b>92</b> тестовых, а не 90 и
+              не 72.
+            </p>
+            <p>
+              Инструмент использует точную таблицу-справочник. Для каждого
+              ученика показывается цепочка <b>«23 → 92»</b>: наведи на неё —
+              увидишь конкретную строку шкалы. Если столбец уже содержит
+              тестовые баллы (значения больше 32), они берутся как есть, а
+              первичные восстанавливаются обратным поиском по таблице.
+            </p>
+            <p>
+              Режим столбца переключается вручную:
+              <b>Авто / Первичные / Тестовые</b>. Шкала редактируется и
+              импортируется из JSON — если ФИПИ опубликует новую редакцию,
+              обнови таблицу в «📐 Шкала перевода», и все баллы пересчитаются
+              мгновенно.
+            </p>
+            <div class="table-wrap">
+              <table class="scale-table" id="guideScale"></table>
+            </div>
+          </div>
+          <div class="panel reveal">
+            <h3>🔢 Блоки и номера в шаблонах</h3>
+            <p>
+              Курс разбит на 9 блоков (сентябрь → май). Для активного блока N
+              загружаются три таблицы: <b>входной (блок 1)</b>,
+              <b>прошлый (блок N−1)</b> и <b>текущий (блок N)</b>. Для блока 4
+              это 1 → 3 → 4, для блока 2 — 1 → 2.
+            </p>
+            <p>
+              В шаблонах больше нет зашитых «1 блок / 2 блок / 3 блок».
+              Используй теги <code>{блок}</code>, <code>{блок_прош}</code>,
+              <code>{блок_вход}</code> — они всегда подставляют правильные
+              номера для активного блока. Заголовки, колонки таблицы и модалки
+              тоже обновляются автоматически.
+            </p>
+            <div class="table-wrap">
+              <table class="scale-table" id="guideCats"></table>
+            </div>
+          </div>
+          <div class="panel reveal">
+            <h3>🔑 Ключ ВК — все галочки обязательны</h3>
+            <ol class="steps-list">
+              <li>
+                Зайди в свою группу → <b>Управление</b> → <b>Работа с API</b> →
+                <b>Создать ключ</b>.
+              </li>
+              <li>
+                Отметь <b>ВСЕ</b> галочки: сообщения сообщества, управление,
+                фотографии, документы и остальные. Пропуск хотя бы одной =
+                ошибка доступа при отправке.
+              </li>
+              <li>
+                Скопируй ключ (<code>vk1.a.…</code>) и вставь в поле слева.
+                Нажми «⚡ Проверить связь».
+              </li>
+            </ol>
+            <p class="hint">
+              Группа может писать ученику только если он разрешил сообщения
+              сообщества или уже открыл диалог. Ошибка 901 в логе означает
+              именно это — попроси ученика написать группе первым.
+            </p>
+          </div>
+          <div class="panel reveal">
+            <h3>🏷 Теги персонализации</h3>
+            <div class="tag-ref">
+              <code>{имя}</code><code>{имя_ласк}</code><code>{балл}</code
+              ><code>{балл_перв}</code><code>{балл_прош}</code
+              ><code>{балл_вход}</code><code>{разница}</code
+              ><code>{динамика}</code><code>{блок}</code><code>{блок_прош}</code
+              ><code>{блок_вход}</code><code>{тема}</code><code>{месяц}</code
+              ><code>{долги}</code><code>{долги_фраза}</code>
+            </div>
+            <p>
+              Парные теги выбирают форму по полу:
+              <code>{умница|красавчик}</code> — по полу <b>ученика</b>,
+              <code>{к:уверена|уверен}</code> — по полу
+              <b>куратора</b> (переключатель в шапке). Пол ученика определяется
+              по имени автоматически и правится кнопкой ♀/♂ на карточке.
+            </p>
+          </div>
+          <div class="panel reveal">
+            <h3>🗂 Рабочий процесс</h3>
+            <ol class="steps-list">
+              <li>
+                <b>Загрузка.</b> Скопируй таблицу пробника в ЛК целиком и вставь
+                в карточку нужного блока (Ctrl+V). Проверь, какие столбцы
+                распознаны как «Имя» и «Балл».
+              </li>
+              <li>
+                <b>Анализ.</b> Ученики склеиваются по имени между блоками.
+                Пропавшие подсвечиваются красным, новенькие (есть в текущем, нет
+                в прошлых) получают мягкий шаблон.
+              </li>
+              <li>
+                <b>Проверка.</b> Поправь баллы, VK ID, долги и категории прямо в
+                таблице. Все правки сохраняются в браузере по каждому блоку.
+              </li>
+              <li>
+                <b>Генерация.</b> Тексты собираются из шаблонов активного блока.
+                Любую карточку можно отредактировать, пересобрать, скопировать
+                или отправить в один клик.
+              </li>
+              <li>
+                <b>Рассылка.</b> Пульт отправляет от лица группы с
+                антиспам-задержкой, паузой, стопом и живым логом. Ученики без VK
+                ID безопасно пропускаются.
+              </li>
+            </ol>
+            <p class="hint">
+              Данные, шаблоны и шкала хранятся в localStorage браузера.
+              Развёртывание на GitHub Pages — в README.md репозитория.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      Куратор · Профильная математика · v5.0 — автономный инструмент, работает
+      локально и на GitHub Pages
+    </footer>
+
+    <!-- ================= МОДАЛКИ ================= -->
+    <div class="scrim" id="scrim"></div>
+
+    <div
+      class="modal"
+      id="modal-scale"
+      role="dialog"
+      aria-label="Шкала перевода"
+    >
+      <div class="modal-head">
+        <h3>📐 Шкала перевода · профильная математика</h3>
+        <button type="button" class="icon-btn" data-close>✕</button>
+      </div>
+      <p class="hint">
+        Ред. 2024–2025, максимум 32 первичных. Значения — официальные тестовые
+        баллы. Если вышла новая шкала ФИПИ — обнови таблицу или загрузи JSON.
+        Все результаты пересчитаются сразу.
+      </p>
+      <div class="scale-check">
+        Проверка:
+        <input type="number" id="scaleCheck" min="0" max="32" value="23" />
+        первичных = <b id="scaleCheckOut">92</b> тестовых
+      </div>
+      <div class="table-wrap scale-wrap">
+        <table class="scale-table" id="scaleTable"></table>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn primary" id="scaleSave">
+          💾 Применить
+        </button>
+        <button type="button" class="btn ghost" id="scaleReset">
+          ↺ Вернуть официальную
+        </button>
+        <button type="button" class="btn ghost" id="scaleExport">
+          📤 JSON
+        </button>
+        <label class="btn ghost file-btn"
+          >📥 JSON<input type="file" id="scaleImport" accept=".json" hidden
+        /></label>
+      </div>
+    </div>
+
+    <div
+      class="modal wide"
+      id="modal-templates"
+      role="dialog"
+      aria-label="Шаблоны"
+    >
+      <div class="modal-head">
+        <h3>✏️ Шаблоны · <span id="tplBlockLabel">Блок 4</span></h3>
+        <button type="button" class="icon-btn" data-close>✕</button>
+      </div>
+      <div class="tpl-tabs" id="tplTabs"></div>
+      <textarea id="tplTextarea" rows="9"></textarea>
+      <div class="tag-ref" id="tplTags"></div>
+      <div class="preview">
+        <span>👁 Предпросмотр (Маша, 23 перв. → 92 тест., +2)</span>
+        <p id="tplPreview"></p>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn ghost" id="tplReset">
+          ↺ Сбросить блок к эталону
+        </button>
+        <button type="button" class="btn ghost" id="tplExport">
+          📤 Скачать .json
+        </button>
+        <label class="btn ghost file-btn"
+          >📥 Загрузить .json<input
+            type="file"
+            id="tplImport"
+            accept=".json"
+            hidden
+        /></label>
+        <span class="hint">Правки сохраняются автоматически в браузере.</span>
+      </div>
+    </div>
+
+    <div
+      class="modal"
+      id="modal-add"
+      role="dialog"
+      aria-label="Добавить ученика"
+    >
+      <div class="modal-head">
+        <h3>➕ Добавить ученика</h3>
+        <button type="button" class="icon-btn" data-close>✕</button>
+      </div>
+      <label class="field"
+        >Имя (для обращения)<input
+          type="text"
+          id="addName"
+          placeholder="Саша Петрова"
+      /></label>
+      <label class="field"
+        >VK ID или ссылка<input
+          type="text"
+          id="addVk"
+          placeholder="id123456 / vk.com/…"
+      /></label>
+      <div class="field-grid" id="addScores"></div>
+      <div class="field-grid">
+        <label class="field"
+          >Долги по ДЗ<input type="number" id="addDebts" min="0" value="0"
+        /></label>
+        <label class="field"
+          >Пол<select id="addSex">
+            <option value="auto">Авто по имени</option>
+            <option value="f">Девушка</option>
+            <option value="m">Парень</option>
+          </select></label
+        >
+      </div>
+      <label class="check-line"
+        ><input type="checkbox" id="addNew" /> 🆕 Новенький (мягкий шаблон
+        первого контакта)</label
+      >
+      <label class="field"
+        >Категория<select id="addCategory">
+          <option value="auto">⚡ Автоматически по баллам</option>
+        </select></label
+      >
+      <div class="btn-row">
+        <button type="button" class="btn primary" id="addSave">
+          💾 Сохранить ученика
+        </button>
+      </div>
+    </div>
+
+    <div
+      class="modal"
+      id="modal-links"
+      role="dialog"
+      aria-label="Ссылки списком"
+    >
+      <div class="modal-head">
+        <h3>📋 Ссылки на страницы ВК списком</h3>
+        <button type="button" class="icon-btn" data-close>✕</button>
+      </div>
+      <p class="hint">
+        По одной на строку: числовые ID, vk.com/id…, короткие имена. Пол и имена
+        подтянутся через API.
+      </p>
+      <textarea
+        id="linksText"
+        rows="8"
+        placeholder="id123456&#10;vk.com/durov&#10;https://vk.com/id789"
+      ></textarea>
+      <div class="btn-row">
+        <button type="button" class="btn primary" id="linksAdd">
+          ➕ Добавить в рассылку
+        </button>
+      </div>
+    </div>
+
+    <div
+      class="modal"
+      id="modal-members"
+      role="dialog"
+      aria-label="Участники сообщества"
+    >
+      <div class="modal-head">
+        <h3>👥 Участники сообщества</h3>
+        <button type="button" class="icon-btn" data-close>✕</button>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn" id="membersLoad">
+          🔄 Загрузить через API</button
+        ><span class="hint">Загружено: <b id="membersCount">0</b></span>
+      </div>
+      <p class="hint">
+        Или вставь список вручную: «Имя Фамилия id123», ссылки или имена в
+        столбик.
+      </p>
+      <textarea id="membersText" rows="7"></textarea>
+      <div class="btn-row">
+        <button type="button" class="btn primary" id="membersSave">
+          ✓ Сохранить в базу
+        </button>
+      </div>
+    </div>
+
+    <div
+      class="modal narrow"
+      id="modal-confirm"
+      role="dialog"
+      aria-label="Подтверждение"
+    >
+      <div class="modal-head">
+        <h3>Подтверждение</h3>
+        <button type="button" class="icon-btn" data-close>✕</button>
+      </div>
+      <p id="confirmText"></p>
+      <div class="btn-row">
+        <button type="button" class="btn danger" id="confirmOk">
+          Да, сделать</button
+        ><button type="button" class="btn ghost" data-close>Отмена</button>
+      </div>
+    </div>
+
+    <div class="toasts" id="toasts"></div>
+
+    <script
+      defer
+      src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"
+    ></script>
+    <script defer src="js/blocks.js"></script>
+    <script defer src="js/scale.js"></script>
+    <script defer src="js/templates.js"></script>
+    <script defer src="js/store.js"></script>
+    <script defer src="js/parse.js"></script>
+    <script defer src="js/vk.js"></script>
+    <script defer src="js/ui.js"></script>
+    <script defer src="js/main.js"></script>
+  </body>
+</html>

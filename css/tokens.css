@@ -1,0 +1,46 @@
+/* Палитра «миллиметровка × ВК»: чернильный фон, электрический синий, лайм, янтарь, маджента */
+:root {
+  --ink-950: #070b18;
+  --ink-900: #0b1226;
+  --ink-800: #101a36;
+  --ink-700: #17244a;
+  --ink-600: #1f2f5e;
+  --line: #26355f;
+  --line-soft: #1b2748;
+  --blue: #3e7bfa;
+  --blue-2: #6ea8ff;
+  --cyan: #22d3ee;
+  --violet: #7c5cff;
+  --magenta: #f45d9e;
+  --lime: #a3e635;
+  --amber: #ffb020;
+  --red: #ff4d5e;
+  --green: #2fd483;
+  --text: #e9edfb;
+  --text-2: #a9b2d4;
+  --text-3: #707a9e;
+  --paper: #f4efe6;
+  --paper-ink: #21283f;
+  --grad-primary: linear-gradient(135deg, #6ea8ff, #22d3ee);
+  --grad-hero: linear-gradient(100deg, #6ea8ff 10%, #22d3ee 45%, #a3e635 90%);
+  --grad-danger: linear-gradient(135deg, #ff4d5e, #f45d9e);
+  --cat-strong: var(--lime);
+  --cat-up: var(--green);
+  --cat-flat: var(--cyan);
+  --cat-down: var(--amber);
+  --cat-first: var(--violet);
+  --cat-weak: var(--red);
+  --cat-new: var(--magenta);
+  --cat-lost: #ff6b6b;
+  --font-display: "Unbounded", system-ui, sans-serif;
+  --font-body: "Manrope", system-ui, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --r-lg: 18px;
+  --r-md: 12px;
+  --r-sm: 8px;
+  --shadow: 0 14px 44px rgba(3, 7, 20, 0.55);
+  --glow-blue:
+    0 0 0 1px rgba(110, 168, 255, 0.35), 0 8px 30px rgba(62, 123, 250, 0.25);
+  --topbar-h: 64px;
+  --tabs-h: 52px;
+}
