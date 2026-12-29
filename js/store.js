@@ -1,4 +1,4 @@
-/* Состояние приложения и сохранение в localStorage (по блокам, шаблонам, шкале, ключу). */
+/* Состояние и localStorage. Слоты хранят либо обычную таблицу, либо ЛК-импорт. */
 (function () {
   const CM = (window.CM = window.CM || {});
   const PREFIX = "cm.v5.";
@@ -14,9 +14,7 @@
   function save(key, val) {
     try {
       localStorage.setItem(PREFIX + key, JSON.stringify(val));
-    } catch (e) {
-      /* приватный режим */
-    }
+    } catch (e) {}
   }
   function drop(key) {
     try {
@@ -25,6 +23,7 @@
   }
 
   const savedScale = load("scale", null);
+  const prefs = load("prefs", {});
 
   CM.state = {
     block: load("block", CM.blocks.defaultBlock()),
@@ -33,14 +32,14 @@
     strong: load("strong", 70),
     weak: load("weak", 50),
     scale: CM.scale.valid(savedScale) ? savedScale : CM.scale.default(),
-    templates: load("templates", {}), // { [block]: { [cat]: text } }
-    slots: {}, // сырые данные слотов активного блока
-    students: [], // склеенный список активного блока
-    generated: {}, // { [studentId]: text }
-    filter: "all",
+    templates: load("templates", {}),
+    slots: {},
+    students: [],
+    generated: {},
+    filter: prefs.filter || "all",
     query: "",
-    sort: "name",
-    dim: false,
+    sort: prefs.sort || "name",
+    dim: !!prefs.dim,
     vk: {
       groupId: null,
       groupName: "",
@@ -63,7 +62,6 @@
         "{имя}, привет! Напоминаю про оплату следующего блока курса. Ты {умница|красавчик}, результаты растут — не хочу, чтобы доступ прервался. Реквизиты на картинке 📎 Если уже {оплатила|оплатил} — просто скинь чек, и я всё отмечу. Спасибо!",
       ),
     },
-    undo: null,
   };
 
   let uid = load("uid", 1);
@@ -73,21 +71,34 @@
     return "s" + uid;
   }
 
+  function emptySlot() {
+    return {
+      rows: null,
+      headerRow: -1,
+      hasHeader: false,
+      nameIdx: 0,
+      scoreIdx: 1,
+      mode: "auto",
+      secondary: false,
+      list: [],
+      lk: null,
+      lessonIdx: -1,
+      maxPrim: 32,
+    };
+  }
   function emptySlots(block) {
     const out = {};
     CM.blocks.slotsFor(block).forEach((s) => {
-      out[s.key] = {
-        rows: null,
-        header: null,
-        hasHeader: false,
-        nameIdx: 0,
-        scoreIdx: 1,
-        mode: "auto",
-        secondary: false,
-        list: [],
-      };
+      out[s.key] = emptySlot();
     });
     return out;
+  }
+  function migrateSlot(slot) {
+    const base = emptySlot();
+    Object.keys(base).forEach((k) => {
+      if (!(k in slot)) slot[k] = base[k];
+    });
+    return slot;
   }
 
   function persistBlock() {
@@ -103,8 +114,12 @@
     const S = CM.state;
     if (d && d.slots) {
       S.slots = d.slots;
+      Object.keys(S.slots).forEach((k) => migrateSlot(S.slots[k]));
       S.students = d.students || [];
       S.generated = d.generated || {};
+      S.students.forEach((s) => {
+        if (!s.pct) s.pct = { entry: null, prev: null, cur: null };
+      });
     } else {
       S.slots = emptySlots(block);
       S.students = [];
@@ -126,18 +141,24 @@
     delete CM.state.templates[block];
     save("templates", CM.state.templates);
   }
+  function savePrefs() {
+    const S = CM.state;
+    save("prefs", { sort: S.sort, filter: S.filter, dim: S.dim });
+  }
 
   CM.store = {
     load,
     save,
     drop,
     nextId,
+    emptySlot,
     emptySlots,
     persistBlock,
     loadBlock,
     getTpl,
     setTpl,
     resetTpl,
+    savePrefs,
     PREFIX,
   };
 })();

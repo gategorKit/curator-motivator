@@ -1,5 +1,6 @@
 /* Палитра «миллиметровка × ВК»: чернильный фон, электрический синий, лайм, янтарь, маджента */
 :root {
+  color-scheme: dark;
   --ink-950: #070b18;
   --ink-900: #0b1226;
   --ink-800: #101a36;
@@ -43,4 +44,7 @@
     0 0 0 1px rgba(110, 168, 255, 0.35), 0 8px 30px rgba(62, 123, 250, 0.25);
   --topbar-h: 64px;
   --tabs-h: 52px;
+  --bottomnav-h: 62px;
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
 }

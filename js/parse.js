@@ -1,6 +1,29 @@
-/* Разбор вставленных таблиц и файлов, определение столбцов, склейка учеников между блоками. */
+/* Разбор таблиц, склейка учеников (приоритет — VK ID), пересчёт баллов и категорий.
+   SheetJS грузится лениво только при первом .xlsx. */
 (function () {
   const CM = (window.CM = window.CM || {});
+  let xlsxPromise = null;
+
+  function loadXLSX() {
+    if (window.XLSX) return Promise.resolve();
+    if (xlsxPromise) return xlsxPromise;
+    xlsxPromise = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src =
+        "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
+      s.onload = () => resolve();
+      s.onerror = () => {
+        xlsxPromise = null;
+        reject(
+          new Error(
+            "Библиотека Excel не загрузилась. Вставь таблицу через Ctrl+V.",
+          ),
+        );
+      };
+      document.head.appendChild(s);
+    });
+    return xlsxPromise;
+  }
 
   function splitTable(text) {
     const lines = String(text)
@@ -39,10 +62,7 @@
   async function fromFile(file) {
     const name = file.name.toLowerCase();
     if (name.endsWith(".csv")) return splitTable(await file.text());
-    if (!window.XLSX)
-      throw new Error(
-        "Библиотека Excel не загрузилась (CDN). Используй вставку Ctrl+V.",
-      );
+    await loadXLSX();
     const buf = await file.arrayBuffer();
     const wb = XLSX.read(buf, { type: "array" });
     const ws = wb.Sheets[wb.SheetNames[0]];
@@ -73,11 +93,10 @@
       if (ni >= 0) nameIdx = ni;
       if (si >= 0) scoreIdx = si;
     } else {
-      // эвристика: имя — столбец с кириллическими словами, балл — с числами
-      let bestName = -1,
-        bestNameScore = 0,
-        bestScore = -1,
-        bestScoreScore = 0;
+      let bn = -1,
+        bns = 0,
+        bs = -1,
+        bss = 0;
       for (let c = 0; c < width; c++) {
         let words = 0,
           nums = 0;
@@ -86,23 +105,48 @@
           if (/[а-яё]{2,}/i.test(v) && !/\d/.test(v)) words++;
           if (CM.scale.parseCell(v)) nums++;
         });
-        if (words > bestNameScore) {
-          bestNameScore = words;
-          bestName = c;
+        if (words > bns) {
+          bns = words;
+          bn = c;
         }
-        if (nums > bestScoreScore) {
-          bestScoreScore = nums;
-          bestScore = c;
+        if (nums > bss) {
+          bss = nums;
+          bs = c;
         }
       }
-      if (bestName >= 0) nameIdx = bestName;
-      if (bestScore >= 0 && bestScore !== nameIdx) scoreIdx = bestScore;
+      if (bn >= 0) nameIdx = bn;
+      if (bs >= 0 && bs !== nameIdx) scoreIdx = bs;
     }
     return { headerRow, nameIdx, scoreIdx, width };
   }
 
-  /* Извлечение списка {name, raw, hint} из слота с учётом выбранных столбцов и режима. */
+  /* Список учеников слота: ЛК-режим или обычная таблица. */
   function extract(slot) {
+    if (slot.lk) {
+      if (slot.lessonIdx == null || slot.lessonIdx < 0) {
+        slot.list = [];
+        slot.secondary = false;
+        return;
+      }
+      const max = slot.maxPrim || 32;
+      const lesson = slot.lk.lessons[slot.lessonIdx];
+      slot.list = slot.lk.students.map((s) => {
+        const cell = s.cells[slot.lessonIdx] || { pct: null, deadline: null };
+        const raw =
+          cell.pct == null ? null : Math.round((cell.pct * max) / 100);
+        return {
+          name: s.name || "id" + s.vk,
+          vk: s.vk,
+          raw,
+          pct: cell.pct,
+          hint: "prim",
+          cells: s.cells,
+          lessonTitle: lesson ? lesson.title : "",
+        };
+      });
+      slot.secondary = false;
+      return;
+    }
     if (!slot.rows) {
       slot.list = [];
       slot.secondary = false;
@@ -113,13 +157,17 @@
     for (let i = start; i < slot.rows.length; i++) {
       const r = slot.rows[i];
       const name = (r[slot.nameIdx] || "").trim();
-      if (!name || (NAME_RE.test(name) && slot.hasHeader === false && i === 0))
-        continue;
+      if (!name || CM.lk.isDateName(name) || /^-?\/?-?$/.test(name)) continue;
+      if (NAME_RE.test(name) && !slot.hasHeader && i === 0) continue;
       const parsed = CM.scale.parseCell(r[slot.scoreIdx]);
       list.push({
         name,
+        vk: null,
         raw: parsed ? parsed.v : null,
+        pct: null,
         hint: parsed ? parsed.hint : null,
+        cells: null,
+        lessonTitle: "",
       });
     }
     slot.list = list;
@@ -139,26 +187,33 @@
       .replace(/\s+/g, " ")
       .trim();
   }
+  function keyOf(item) {
+    return item.vk ? "vk" + item.vk : "n:" + normKey(item.name);
+  }
 
-  /* Склейка слотов в учеников. Ручные правки (VK, пол, долги, категория) сохраняются по ключу имени. */
+  function usable(slots, key) {
+    const s = slots[key];
+    return !!(s && s.list && s.list.length);
+  }
+
   function merge(slots, block, existing) {
     const old = new Map();
-    (existing || []).forEach((s) => old.set(normKey(s.name), s));
+    (existing || []).forEach((s) =>
+      old.set(s.vkId ? "vk" + s.vkId : "n:" + normKey(s.name), s),
+    );
     const map = new Map();
-    const order = ["entry", "prev", "cur"];
-    order.forEach((key) => {
-      const slot = slots[key];
-      if (!slot) return;
-      slot.list.forEach((item) => {
-        const k = normKey(item.name);
-        if (!k) return;
+    ["entry", "prev", "cur"].forEach((key) => {
+      if (!usable(slots, key)) return;
+      slots[key].list.forEach((item) => {
+        const k = keyOf(item);
+        if (k === "n:") return;
         if (!map.has(k)) {
           const prev = old.get(k);
           map.set(k, {
             id: prev ? prev.id : CM.store.nextId(),
             name: item.name,
-            vk: prev ? prev.vk : "",
-            vkId: prev ? prev.vkId : null,
+            vk: item.vk ? "id" + item.vk : prev ? prev.vk : "",
+            vkId: item.vk ? +item.vk : prev ? prev.vkId : null,
             sex: prev ? prev.sex : CM.tpl.detectSex(item.name),
             debts: prev ? prev.debts : 0,
             isNew: prev ? prev.isNew : false,
@@ -166,16 +221,28 @@
             include: prev ? prev.include : true,
             raw: { entry: null, prev: null, cur: null },
             hint: { entry: null, prev: null, cur: null },
+            pct: { entry: null, prev: null, cur: null },
+            cellsCur: null,
+            lessonTitle: "",
           });
         }
         const s = map.get(k);
         s.raw[key] = item.raw;
         s.hint[key] = item.hint;
+        s.pct[key] = item.pct;
+        if (item.vk) {
+          s.vk = "id" + item.vk;
+          s.vkId = +item.vk;
+        }
+        if (key === "cur") {
+          s.cellsCur = item.cells;
+          s.lessonTitle = item.lessonTitle;
+        }
       });
     });
     const students = [...map.values()];
-    const hasEntry = !!slots.entry,
-      hasPrev = !!slots.prev;
+    const hasEntry = usable(slots, "entry"),
+      hasPrev = usable(slots, "prev");
     students.forEach((s) => {
       s.lost = s.raw.cur == null && (s.raw.entry != null || s.raw.prev != null);
       if (s.lost) s.include = false;
@@ -186,16 +253,15 @@
         s.raw.entry == null &&
         (!hasPrev || s.raw.prev == null)
       ) {
-        if (!old.has(normKey(s.name))) s.isNew = true; // новенький: нет в прошлых таблицах
+        const k = s.vkId ? "vk" + s.vkId : "n:" + normKey(s.name);
+        if (!old.has(k)) s.isNew = true;
       }
     });
     return students;
   }
 
-  /* Пересчёт баллов и категорий. Вызывается после любого изменения данных/шкалы/порогов. */
   function recalc() {
     const S = CM.state;
-    const slots = CM.blocks.slotsFor(S.block);
     S.students.forEach((s) => {
       ["entry", "prev", "cur"].forEach((key) => {
         const slot = S.slots[key];
@@ -205,12 +271,7 @@
         s[key + "Test"] = c.test;
         s[key + "Exact"] = c.exact;
       });
-      const base =
-        s.prevTest != null
-          ? s.prevTest
-          : slots.find((x) => x.key === "prev")
-            ? null
-            : s.entryTest;
+      const base = s.prevTest != null ? s.prevTest : s.entryTest;
       s.delta = s.curTest != null && base != null ? s.curTest - base : null;
       s.cat = categorize(s);
     });
@@ -229,7 +290,16 @@
     return "flat";
   }
 
-  /* VK: числовой ID или короткое имя из любой формы записи. */
+  /* Доля «имён», похожих на даты — защита от кривого plain-text. */
+  function dateNameRatio(rows, nameIdx, start) {
+    const sample = rows
+      .slice(start, start + 60)
+      .map((r) => (r[nameIdx] || "").trim())
+      .filter(Boolean);
+    if (!sample.length) return 0;
+    return sample.filter(CM.lk.isDateName).length / sample.length;
+  }
+
   function parseVk(raw) {
     const s = String(raw || "").trim();
     if (!s) return { id: null, screen: null };
@@ -254,5 +324,7 @@
     categorize,
     normKey,
     parseVk,
+    dateNameRatio,
+    usable,
   };
 })();

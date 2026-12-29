@@ -1,4 +1,4 @@
-/* Рендеринг: таблица, карточки, слоты, консоли, модалки, тосты. */
+/* Рендеринг: слоты (ЛК-режим и обычный), таблица/карточки, консоли, шторки, тосты. */
 (function () {
   const CM = (window.CM = window.CM || {});
   const $ = (id) => document.getElementById(id);
@@ -15,7 +15,22 @@
         })[c],
     );
 
-  /* ---------- Тосты / модалки / подтверждение ---------- */
+  const MQ = window.matchMedia("(max-width: 860px)");
+  const isMobile = () => MQ.matches;
+  function onBreakpoint(cb) {
+    if (MQ.addEventListener) MQ.addEventListener("change", cb);
+    else MQ.addListener(cb);
+  }
+  function haptic(p) {
+    try {
+      if (navigator.vibrate) navigator.vibrate(p);
+    } catch (e) {}
+  }
+  function fitTextarea(ta) {
+    ta.style.height = "auto";
+    ta.style.height = Math.min(ta.scrollHeight + 2, 420) + "px";
+  }
+
   function toast(msg, type, action) {
     const box = document.createElement("div");
     box.className = "toast " + (type || "");
@@ -29,7 +44,9 @@
       };
       box.appendChild(b);
     }
-    $("toasts").appendChild(box);
+    const wrap = $("toasts");
+    while (wrap.children.length >= 3) wrap.firstChild.remove();
+    wrap.appendChild(box);
     setTimeout(() => box.remove(), action ? 8000 : 4500);
   }
 
@@ -45,23 +62,62 @@
       .forEach((m) => m.classList.remove("open"));
     $(id).classList.add("open");
     $("scrim").classList.add("open");
+    document.body.classList.add("modal-open");
   }
   function close() {
-    document
-      .querySelectorAll(".modal.open")
-      .forEach((m) => m.classList.remove("open"));
+    document.querySelectorAll(".modal.open").forEach((m) => {
+      m.classList.remove("open");
+      m.style.transform = "";
+    });
     $("scrim").classList.remove("open");
+    document.body.classList.remove("modal-open");
     confirmCb = null;
   }
+  function initSheets() {
+    document.querySelectorAll(".modal").forEach((m) => {
+      const grip = document.createElement("div");
+      grip.className = "sheet-grip";
+      m.prepend(grip);
+      let startY = 0,
+        dy = 0,
+        active = false;
+      grip.addEventListener("pointerdown", (e) => {
+        if (!isMobile()) return;
+        active = true;
+        startY = e.clientY;
+        dy = 0;
+        m.classList.add("dragging");
+        try {
+          grip.setPointerCapture(e.pointerId);
+        } catch (err) {}
+      });
+      grip.addEventListener("pointermove", (e) => {
+        if (!active) return;
+        dy = Math.max(0, e.clientY - startY);
+        m.style.transform = "translateY(" + dy + "px)";
+      });
+      const end = () => {
+        if (!active) return;
+        active = false;
+        m.classList.remove("dragging");
+        m.style.transform = "";
+        if (dy > 90) {
+          close();
+          haptic(6);
+        }
+      };
+      grip.addEventListener("pointerup", end);
+      grip.addEventListener("pointercancel", end);
+    });
+  }
 
-  /* ---------- Шапка / блоки / слоты ---------- */
+  /* ---------- Шапка / блоки ---------- */
   function renderHeader() {
     const S = CM.state,
       b = CM.blocks.meta(S.block);
     $("blockPill").textContent = "Блок " + S.block + " · " + b.month;
     $("heroTitle").textContent = "Мотивашки · Блок " + S.block;
-    $("heroSub").textContent =
-      b.month + " · " + b.topic + " · " + b.title.toLowerCase();
+    $("heroSub").textContent = b.month + " · " + b.topic;
     document
       .querySelectorAll("#curatorGender button")
       .forEach((x) => x.classList.toggle("on", x.dataset.g === S.gender));
@@ -71,7 +127,6 @@
       ? "Подключено: " + S.vk.groupName
       : "Ключ ВК не проверен";
   }
-
   function renderBlockGrid() {
     const S = CM.state;
     $("blockGrid").innerHTML = Object.keys(CM.blocks.META)
@@ -92,8 +147,28 @@
         );
       })
       .join("");
+    $("blockStrip").innerHTML = Object.keys(CM.blocks.META)
+      .map((n) => {
+        const b = CM.blocks.META[n];
+        return (
+          '<button type="button" data-block="' +
+          n +
+          '" class="' +
+          (+n === S.block ? "on" : "") +
+          '"><em>' +
+          b.emoji +
+          "</em>Б" +
+          n +
+          " · " +
+          b.month.slice(0, 3) +
+          "</button>"
+        );
+      })
+      .join("");
+    const on = $("blockStrip").querySelector(".on");
+    if (on && isMobile())
+      on.scrollIntoView({ inline: "center", block: "nearest" });
   }
-
   function renderSummary() {
     const S = CM.state;
     $("slotSummary").innerHTML = CM.blocks
@@ -114,24 +189,74 @@
       .join("");
   }
 
+  /* ---------- Слоты ---------- */
   function slotCard(sl) {
     const S = CM.state,
       slot = S.slots[sl.key];
-    const loaded = slot && slot.rows;
-    let opts = "";
-    if (loaded) {
-      const width = Math.max(...slot.rows.map((r) => r.length));
-      const labels = [];
-      for (let c = 0; c < width; c++) {
-        const h =
-          slot.hasHeader && slot.rows[slot.headerRow][c]
-            ? slot.rows[slot.headerRow][c]
-            : "Столбец " + String.fromCharCode(65 + c);
-        labels.push(
-          '<option value="' + c + '">' + esc(h.slice(0, 28)) + "</option>",
-        );
+    const loaded = slot && (slot.rows || slot.lk);
+    let inner = "";
+    if (slot && slot.lk) {
+      const opts =
+        '<option value="-1">— нет пробника —</option>' +
+        slot.lk.lessons
+          .map(
+            (l) =>
+              '<option value="' +
+              l.n +
+              '">' +
+              esc(l.title.slice(0, 46)) +
+              "</option>",
+          )
+          .join("");
+      inner =
+        '<div class="lk-badge">🧩 ЛК · ' +
+        slot.lk.students.length +
+        " учеников · " +
+        slot.lk.lessons.length +
+        " уроков · " +
+        slot.lk.source +
+        "</div>" +
+        '<div class="slot-lk">' +
+        '<label>Урок-пробник<select data-role="lkLesson">' +
+        opts +
+        "</select></label>" +
+        '<label>Макс. перв.<input type="number" data-role="lkMax" min="1" max="100" inputmode="numeric" value="' +
+        (slot.maxPrim || 32) +
+        '"></label>' +
+        "</div>" +
+        '<div class="slot-note" data-role="note">' +
+        esc(slotNote(slot)) +
+        "</div>";
+    } else {
+      let opts = "";
+      if (loaded) {
+        const width = Math.max(...slot.rows.map((r) => r.length));
+        for (let c = 0; c < width; c++) {
+          const h =
+            slot.hasHeader && slot.rows[slot.headerRow][c]
+              ? slot.rows[slot.headerRow][c]
+              : "Столбец " + String.fromCharCode(65 + c);
+          opts +=
+            '<option value="' + c + '">' + esc(h.slice(0, 28)) + "</option>";
+        }
       }
-      opts = labels.join("");
+      inner =
+        '<textarea data-role="paste" placeholder="Кликни сюда и нажми Ctrl+V — вставь таблицу из ЛК" spellcheck="false">' +
+        (loaded ? esc(slotPreview(slot)) : "") +
+        "</textarea>" +
+        '<div class="slot-map" data-role="map"' +
+        (loaded ? "" : " hidden") +
+        ">" +
+        '<label>Имя<select data-role="mapName">' +
+        opts +
+        "</select></label>" +
+        '<label>Балл<select data-role="mapScore">' +
+        opts +
+        "</select></label>" +
+        '<label>Шкала столбца<select data-role="mode"><option value="auto">Авто (>32 → тестовые)</option><option value="prim">Первичные (0–32)</option><option value="test">Тестовые (0–100)</option></select></label>' +
+        '</div><div class="slot-note" data-role="note">' +
+        (loaded ? esc(slotNote(slot)) : "") +
+        "</div>";
     }
     return (
       '<div class="slot' +
@@ -144,29 +269,13 @@
       '</span><span class="slot-role">' +
       sl.role +
       '</span><span class="slot-state" data-role="state">' +
-      (loaded ? "✓ " + slot.list.length + " строк" : "Не загружен") +
+      (loaded ? "✓ загружен" : "Не загружен") +
       "</span></div>" +
-      '<textarea data-role="paste" placeholder="Кликни сюда и нажми Ctrl+V — вставь таблицу из ЛК" spellcheck="false">' +
-      (loaded ? esc(slotPreview(slot)) : "") +
-      "</textarea>" +
+      inner +
       '<div class="slot-row"><label class="btn ghost file-btn">📄 .xlsx / .csv<input type="file" data-role="file" accept=".xlsx,.csv" hidden></label>' +
-      '<button type="button" class="btn ghost" data-act="clear">✕ Очистить</button></div>' +
-      '<div class="slot-map" data-role="map"' +
-      (loaded ? "" : " hidden") +
-      ">" +
-      '<label>Имя<select data-role="mapName">' +
-      opts +
-      "</select></label>" +
-      '<label>Балл<select data-role="mapScore">' +
-      opts +
-      "</select></label>" +
-      '<label>Шкала столбца<select data-role="mode"><option value="auto">Авто (>32 → тестовые)</option><option value="prim">Первичные (0–32)</option><option value="test">Тестовые (0–100)</option></select></label>' +
-      '</div><div class="slot-note" data-role="note">' +
-      (loaded ? esc(slotNote(slot)) : "") +
-      "</div></div>"
+      '<button type="button" class="btn ghost" data-act="clear">✕ Очистить</button></div></div>'
     );
   }
-
   function slotPreview(slot) {
     return (
       slot.rows
@@ -179,60 +288,72 @@
     );
   }
   function slotNote(slot) {
+    if (slot.lk) {
+      if (slot.lessonIdx < 0)
+        return "Выбери урок-пробник, чтобы использовать этот слот.";
+      const l = slot.lk.lessons[slot.lessonIdx];
+      return (
+        "Урок: " +
+        (l ? l.title : "—") +
+        ". % → первичные (макс. " +
+        (slot.maxPrim || 32) +
+        ") → тестовые по шкале. " +
+        slot.list.length +
+        " учеников."
+      );
+    }
     const mode = slot.secondary
-      ? "тестовые (берутся как есть)"
+      ? "тестовые (как есть)"
       : "первичные → тестовые по шкале";
     return (
-      "Распознано: " +
-      slot.list.length +
-      " учеников. Баллы трактуются как " +
-      mode +
-      "."
+      "Распознано: " + slot.list.length + " учеников. Баллы: " + mode + "."
     );
   }
-
   function renderSlots() {
     const S = CM.state;
     $("slots").innerHTML = CM.blocks.slotsFor(S.block).map(slotCard).join("");
     CM.blocks.slotsFor(S.block).forEach((sl) => {
       const slot = S.slots[sl.key];
       const card = document.querySelector('.slot[data-slot="' + sl.key + '"]');
-      if (!card || !slot.rows) return;
-      card.querySelector("[data-role=mapName]").value = slot.nameIdx;
-      card.querySelector("[data-role=mapScore]").value = slot.scoreIdx;
-      card.querySelector("[data-role=mode]").value = slot.mode;
+      if (!card) return;
+      if (slot.lk) {
+        card.querySelector("[data-role=lkLesson]").value = slot.lessonIdx;
+      } else if (slot.rows) {
+        card.querySelector("[data-role=mapName]").value = slot.nameIdx;
+        card.querySelector("[data-role=mapScore]").value = slot.scoreIdx;
+        card.querySelector("[data-role=mode]").value = slot.mode;
+      }
     });
     renderSummary();
     updateAnalyzeHint();
   }
-
   function refreshSlotCard(key) {
-    const S = CM.state,
-      slot = S.slots[key];
+    const slot = CM.state.slots[key];
     const card = document.querySelector('.slot[data-slot="' + key + '"]');
     if (!card) return;
-    card.classList.toggle("loaded", !!slot.rows);
-    card.querySelector("[data-role=state]").textContent = slot.rows
-      ? "✓ " + slot.list.length + " строк"
+    const loaded = !!(slot.rows || slot.lk);
+    card.classList.toggle("loaded", loaded);
+    card.querySelector("[data-role=state]").textContent = loaded
+      ? "✓ загружен"
       : "Не загружен";
-    card.querySelector("[data-role=note]").textContent = slot.rows
+    card.querySelector("[data-role=note]").textContent = loaded
       ? slotNote(slot)
       : "";
     renderSummary();
     updateAnalyzeHint();
   }
-
   function updateAnalyzeHint() {
-    const S = CM.state;
-    const cur = S.slots.cur;
+    const cur = CM.state.slots.cur;
     const ok = cur && cur.list && cur.list.length;
     $("analyzeBtn").disabled = !ok;
     $("analyzeHint").textContent = ok
       ? "Готово к анализу: " + cur.list.length + " учеников в текущем блоке."
-      : "Загрузи текущий блок (Блок " + S.block + "), чтобы начать.";
+      : cur && cur.lk
+        ? "Выбери урок-пробник в текущем слоте."
+        : "Загрузи текущий блок (Блок " + CM.state.block + "), чтобы начать.";
   }
 
-  /* ---------- Таблица учеников ---------- */
+  /* ---------- Ученики ---------- */
   const FILTERS = [
     ["all", "Все"],
     ["lost", "🚨 Пропали"],
@@ -242,7 +363,6 @@
     ["weak", "📉 Слабые / долги"],
     ["novk", "Без VK ID"],
   ];
-
   function matchFilter(s, f) {
     switch (f) {
       case "all":
@@ -263,7 +383,6 @@
         return true;
     }
   }
-
   function visibleStudents() {
     const S = CM.state;
     let list = S.students.filter((s) => matchFilter(s, S.filter));
@@ -279,7 +398,6 @@
     };
     return list.sort(by[S.sort] || by.name);
   }
-
   function renderChips() {
     const S = CM.state;
     $("filterChips").innerHTML = FILTERS.map(([k, label]) => {
@@ -296,6 +414,92 @@
         "</b></button>"
       );
     }).join("");
+  }
+
+  function convSpan(s, key) {
+    const test = s[key + "Test"],
+      prim = s[key + "Prim"];
+    if (test == null)
+      return '<span class="conv" style="color:var(--text-3)">—</span>';
+    const slot = CM.state.slots[key];
+    const pct = s.pct ? s.pct[key] : null;
+    let title;
+    if (pct != null) {
+      title =
+        pct +
+        "% от макс. " +
+        ((slot && slot.maxPrim) || 32) +
+        " → " +
+        prim +
+        " первичных → " +
+        test +
+        " тестовых (шкала " +
+        (CM.scale.SCALE_YEAR || 2026) +
+        ")";
+    } else if (slot && slot.secondary) {
+      title =
+        test +
+        " тестовых (из таблицы) ≈ " +
+        prim +
+        " первичных" +
+        (s[key + "Exact"] ? "" : " (ближайшее по шкале)");
+    } else {
+      title =
+        prim +
+        " первичных → " +
+        test +
+        " тестовых (строка шкалы: " +
+        prim +
+        " = " +
+        test +
+        ")";
+    }
+    return (
+      '<span class="conv" title="' + esc(title) + '">→ ' + test + "</span>"
+    );
+  }
+  function deltaChip(d) {
+    if (d == null) return '<span class="delta zero">—</span>';
+    if (d > 0) return '<span class="delta up">+' + d + " ▲</span>";
+    if (d < 0) return '<span class="delta down">' + d + " ▼</span>";
+    return '<span class="delta zero">0</span>';
+  }
+  function catBadge(cat) {
+    const c = CM.tpl.CATS[cat];
+    return (
+      '<span class="cat-badge" style="--c:' +
+      c.color +
+      '">' +
+      c.emoji +
+      " " +
+      c.label +
+      "</span>"
+    );
+  }
+  function catOptions(sel) {
+    return ["auto"]
+      .concat(Object.keys(CM.tpl.CATS))
+      .map(
+        (k) =>
+          '<option value="' +
+          k +
+          '"' +
+          (sel === k ? " selected" : "") +
+          ">" +
+          (k === "auto"
+            ? "⚡ авто"
+            : CM.tpl.CATS[k].emoji + " " + CM.tpl.CATS[k].label) +
+          "</option>",
+      )
+      .join("");
+  }
+  function vkHref(s) {
+    const vk = CM.parse.parseVk(s.vk);
+    return vk.id
+      ? CM.vk.dialogUrl(vk.id)
+      : vk.screen
+        ? "https://vk.com/" + vk.screen
+        : "";
   }
 
   function renderHead() {
@@ -315,76 +519,9 @@
         refreshConsoles();
       });
   }
-
-  function convSpan(s, key) {
-    const test = s[key + "Test"],
-      prim = s[key + "Prim"];
-    if (test == null)
-      return '<span class="conv" style="color:var(--text-3)">—</span>';
-    const slot = CM.state.slots[key];
-    const sec = slot ? slot.secondary : false;
-    const title = sec
-      ? test +
-        " тестовых (из таблицы) ≈ " +
-        prim +
-        " первичных" +
-        (s[key + "Exact"] ? "" : " (ближайшее по шкале)")
-      : prim +
-        " первичных → " +
-        test +
-        " тестовых (строка шкалы: " +
-        prim +
-        " = " +
-        test +
-        ")";
-    return (
-      '<span class="conv" title="' + esc(title) + '">→ ' + test + "</span>"
-    );
-  }
-
-  function deltaChip(d) {
-    if (d == null) return '<span class="delta zero">—</span>';
-    if (d > 0) return '<span class="delta up">+' + d + " ▲</span>";
-    if (d < 0) return '<span class="delta down">' + d + " ▼</span>";
-    return '<span class="delta zero">0</span>';
-  }
-
-  function catBadge(cat) {
-    const c = CM.tpl.CATS[cat];
-    return (
-      '<span class="cat-badge" style="--c:' +
-      c.color +
-      '">' +
-      c.emoji +
-      " " +
-      c.label +
-      "</span>"
-    );
-  }
-
   function rowHTML(s) {
     const slots = CM.blocks.slotsFor(CM.state.block);
-    const vk = CM.parse.parseVk(s.vk);
-    const href = vk.id
-      ? CM.vk.dialogUrl(vk.id)
-      : vk.screen
-        ? "https://vk.com/" + vk.screen
-        : "";
-    const catOpts = ["auto"]
-      .concat(Object.keys(CM.tpl.CATS))
-      .map(
-        (k) =>
-          '<option value="' +
-          k +
-          '"' +
-          (s.catOverride === k ? " selected" : "") +
-          ">" +
-          (k === "auto"
-            ? "⚡ авто"
-            : CM.tpl.CATS[k].emoji + " " + CM.tpl.CATS[k].label) +
-          "</option>",
-      )
-      .join("");
+    const href = vkHref(s);
     return (
       '<tr data-id="' +
       s.id +
@@ -400,11 +537,11 @@
       '"></td>' +
       '<td><div class="vk-wrap"><input data-f="vk" value="' +
       esc(s.vk) +
-      '" placeholder="id / ссылка">' +
+      '" placeholder="id / ссылка" autocapitalize="none" spellcheck="false">' +
       (href
         ? '<a class="vk-open" href="' +
           href +
-          '" target="_blank" rel="noopener" title="Открыть диалог">↗</a>'
+          '" target="_blank" rel="noopener">↗</a>'
         : "") +
       "</div></td>" +
       slots
@@ -412,14 +549,14 @@
           (sl) =>
             '<td><div class="score-cell"><input data-f="raw" data-slot="' +
             sl.key +
-            '" value="' +
+            '" inputmode="numeric" value="' +
             (s.raw[sl.key] != null ? s.raw[sl.key] : "") +
             '" placeholder="—">' +
             convSpan(s, sl.key) +
             "</div></td>",
         )
         .join("") +
-      '<td><input type="number" class="debts-in" data-f="debts" min="0" value="' +
+      '<td><input type="number" class="debts-in" data-f="debts" min="0" inputmode="numeric" value="' +
       (s.debts || 0) +
       '"></td>' +
       '<td><label class="new-toggle"><input type="checkbox" data-f="isNew"' +
@@ -428,42 +565,137 @@
       '<td><div class="cat-cell">' +
       catBadge(s.cat) +
       '<select class="cat-sel" data-f="catOverride">' +
-      catOpts +
+      catOptions(s.catOverride) +
       "</select></div></td>" +
       "<td>" +
       deltaChip(s.delta) +
       "</td>" +
-      '<td><button type="button" class="row-del" data-act="del" title="Удалить">✕</button></td></tr>'
+      '<td><button type="button" class="row-del" data-act="del">✕</button></td></tr>'
     );
   }
-
-  function renderTable() {
-    const list = visibleStudents();
-    $("studentBody").innerHTML = list.length
-      ? list.map(rowHTML).join("")
-      : '<tr><td colspan="12" style="text-align:center;color:var(--text-3);padding:26px">Нет учеников по этому фильтру</td></tr>';
-    renderChips();
-    renderCounters();
-    renderLost();
-  }
-
-  function refreshRow(tr, s) {
+  function scardHTML(s) {
     const slots = CM.blocks.slotsFor(CM.state.block);
-    tr.className = (s.cat === "lost" ? "lost " : "") + (s.include ? "" : "off");
-    tr.querySelectorAll(".score-cell").forEach((cell, i) => {
-      const old = cell.querySelector(".conv");
-      if (old) old.outerHTML = convSpan(s, slots[i].key);
-    });
-    const catCell = tr.querySelector(".cat-cell");
-    if (catCell)
-      catCell.querySelector(".cat-badge").outerHTML = catBadge(s.cat);
-    const dCell = tr.children[tr.children.length - 2];
-    if (dCell) dCell.innerHTML = deltaChip(s.delta);
+    const c = CM.tpl.CATS[s.cat];
+    const href = vkHref(s);
+    return (
+      '<article class="scard' +
+      (s.cat === "lost" ? " lost" : "") +
+      (s.include ? "" : " off") +
+      '" data-id="' +
+      s.id +
+      '" style="--c:' +
+      c.color +
+      '">' +
+      '<div class="scard-top"><input type="checkbox" data-f="include"' +
+      (s.include ? " checked" : "") +
+      ">" +
+      '<input class="name-in" data-f="name" value="' +
+      esc(s.name) +
+      '">' +
+      '<button type="button" class="scard-del" data-act="del">✕</button></div>' +
+      '<div class="scard-vk"><input data-f="vk" value="' +
+      esc(s.vk) +
+      '" placeholder="VK ID / ссылка" autocapitalize="none" spellcheck="false">' +
+      (href
+        ? '<a href="' + href + '" target="_blank" rel="noopener">↗</a>'
+        : "") +
+      "</div>" +
+      '<div class="scard-scores">' +
+      slots
+        .map(
+          (sl) =>
+            '<div class="score-mini" data-slot="' +
+            sl.key +
+            '"><label>Блок ' +
+            sl.num +
+            '</label><div class="row">' +
+            '<input data-f="raw" data-slot="' +
+            sl.key +
+            '" inputmode="numeric" value="' +
+            (s.raw[sl.key] != null ? s.raw[sl.key] : "") +
+            '" placeholder="—">' +
+            convSpan(s, sl.key) +
+            "</div></div>",
+        )
+        .join("") +
+      "</div>" +
+      '<div class="scard-row"><span class="stepper-lbl">Долги</span>' +
+      '<div class="stepper"><button type="button" data-act="dec">−</button>' +
+      '<input type="number" min="0" inputmode="numeric" data-f="debts" value="' +
+      (s.debts || 0) +
+      '">' +
+      '<button type="button" data-act="inc">+</button></div>' +
+      '<label class="new-toggle"><input type="checkbox" data-f="isNew"' +
+      (s.isNew ? " checked" : "") +
+      "> 🆕</label>" +
+      deltaChip(s.delta) +
+      "</div>" +
+      '<div class="scard-meta">' +
+      catBadge(s.cat) +
+      '<select class="cat-sel" data-f="catOverride">' +
+      catOptions(s.catOverride) +
+      "</select></div></article>"
+    );
+  }
+  function renderTable() {
+    renderChips();
+    const list = visibleStudents();
+    if (isMobile()) {
+      $("studentCards").innerHTML = list.length
+        ? list.map(scardHTML).join("")
+        : '<div class="scard-empty">Нет учеников по этому фильтру.</div>';
+    } else {
+      renderHead();
+      const cols = 8 + CM.blocks.slotsFor(CM.state.block).length;
+      $("studentBody").innerHTML = list.length
+        ? list.map(rowHTML).join("")
+        : '<tr><td colspan="' +
+          cols +
+          '" style="text-align:center;color:var(--text-3);padding:26px">Нет учеников по этому фильтру</td></tr>';
+    }
+    renderCounters();
+    renderLost();
+    updateBulk();
+    updateNavBadges();
+  }
+  function refreshRow(el, s) {
+    if (!el) {
+      renderTable();
+      return;
+    }
+    if (el.tagName === "TR") {
+      const slots = CM.blocks.slotsFor(CM.state.block);
+      el.className =
+        (s.cat === "lost" ? "lost " : "") + (s.include ? "" : "off");
+      el.querySelectorAll(".score-cell").forEach((cell, i) => {
+        const old = cell.querySelector(".conv");
+        if (old) old.outerHTML = convSpan(s, slots[i].key);
+      });
+      const catCell = el.querySelector(".cat-cell");
+      if (catCell)
+        catCell.querySelector(".cat-badge").outerHTML = catBadge(s.cat);
+      const dCell = el.children[el.children.length - 2];
+      if (dCell) dCell.innerHTML = deltaChip(s.delta);
+    } else {
+      el.classList.toggle("lost", s.cat === "lost");
+      el.classList.toggle("off", !s.include);
+      el.style.setProperty("--c", CM.tpl.CATS[s.cat].color);
+      el.querySelectorAll(".score-mini").forEach((mini) => {
+        const old = mini.querySelector(".conv");
+        if (old) old.outerHTML = convSpan(s, mini.dataset.slot);
+      });
+      const badge = el.querySelector(".cat-badge");
+      if (badge) badge.outerHTML = catBadge(s.cat);
+      const row = el.querySelector(".scard-row");
+      const d = row && row.querySelector(".delta");
+      if (d) d.outerHTML = deltaChip(s.delta);
+    }
     renderChips();
     renderCounters();
     renderLost();
+    updateBulk();
+    updateNavBadges();
   }
-
   function renderCounters() {
     const S = CM.state;
     const withCur = S.students.filter((s) => s.curTest != null);
@@ -491,23 +723,34 @@
       p.classList.add("pulse");
     }
   }
-
   function renderLost() {
     const n = CM.state.students.filter((s) => s.cat === "lost").length;
     $("lostBanner").hidden = n === 0;
     $("lostCount").textContent = n;
+  }
+  function updateBulk() {
+    $("selCount").textContent = visibleStudents().filter(
+      (s) => s.include,
+    ).length;
+  }
+  function updateNavBadges() {
+    const S = CM.state;
+    const set = (name, val) => {
+      const b = document.querySelector('[data-badge="' + name + '"]');
+      if (!b) return;
+      b.textContent = val > 99 ? "99+" : val;
+      b.dataset.zero = val ? "0" : "1";
+    };
+    set("motivate", S.students.length);
+    set("redzone", S.rz.recipients.filter((r) => r.include).length);
+    set("payments", S.pay.rows.filter((r) => r.status === "wait").length);
   }
 
   /* ---------- Карточки сообщений ---------- */
   function cardHTML(s) {
     const c = CM.tpl.CATS[s.cat];
     const text = CM.state.generated[s.id] || "";
-    const vk = CM.parse.parseVk(s.vk);
-    const href = vk.id
-      ? CM.vk.dialogUrl(vk.id)
-      : vk.screen
-        ? "https://vk.com/" + vk.screen
-        : "";
+    const href = vkHref(s);
     const initials = s.name
       .trim()
       .split(/\s+/)
@@ -538,10 +781,10 @@
         : '<span class="chip">нет балла</span>') +
       deltaChip(s.delta) +
       "</div></div>" +
-      '<div class="card-tools"><button type="button" data-act="sex" title="Пол ученика (влияет на окончания)">' +
+      '<div class="card-tools"><button type="button" data-act="sex">' +
       (sex === "f" ? "♀" : "♂") +
       "</button>" +
-      '<button type="button" data-act="regen" title="Пересобрать текст">⟳</button></div></header>' +
+      '<button type="button" data-act="regen">⟳</button></div></header>' +
       '<textarea data-f="text">' +
       esc(text) +
       "</textarea>" +
@@ -554,7 +797,6 @@
       '<button type="button" class="btn primary" data-act="send">🚀 Отправить</button></footer></article>'
     );
   }
-
   function renderCards() {
     const S = CM.state;
     const ids = Object.keys(S.generated);
@@ -565,10 +807,14 @@
       .filter(Boolean)
       .map(cardHTML)
       .join("");
+    if (isMobile())
+      requestAnimationFrame(() =>
+        $("cardsGrid").querySelectorAll("textarea").forEach(fitTextarea),
+      );
     refreshConsoles();
   }
 
-  /* ---------- Консоли рассылки ---------- */
+  /* ---------- Консоли ---------- */
   const consoles = {};
   function makeConsole(rootId, opts) {
     const root = $(rootId);
@@ -591,13 +837,15 @@
     };
     let queue = null;
     function log(msg, cls) {
+      const nearBottom =
+        els.log.scrollHeight - els.log.scrollTop - els.log.clientHeight < 48;
       const line = document.createElement("div");
       line.className = "log-line " + (cls || "");
       line.textContent =
         "[" + new Date().toLocaleTimeString("ru-RU") + "] " + msg;
       els.log.appendChild(line);
       while (els.log.children.length > 500) els.log.firstChild.remove();
-      els.log.scrollTop = els.log.scrollHeight;
+      if (nearBottom) els.log.scrollTop = els.log.scrollHeight;
     }
     function refresh() {
       els.count.textContent = opts.items().length;
@@ -630,12 +878,12 @@
     els.stop.addEventListener("click", () => {
       if (queue) {
         queue.stop();
-        log("⏹ Остановлено пользователем", "warn");
+        log("⏹ Остановлено", "warn");
       }
     });
     els.start.addEventListener("click", () => {
       if (!CM.vk.ready()) {
-        toast("Сначала вставь и сохрани ключ сообщества ВК.", "err");
+        toast("Сначала вставь и сохрани ключ ВК.", "err");
         return;
       }
       let items = opts.items();
@@ -645,14 +893,12 @@
       }
       const globalPhoto = els.photo ? CM.vk.parsePhoto(els.photo.value) : "";
       if (els.photo && els.photo.value.trim() && globalPhoto === null) {
-        toast(
-          "Не распознал фото. Формат: photo-123_456 или ссылка ВК на фото.",
-          "err",
-        );
+        toast("Фото не распознано. Формат: photo-123_456.", "err");
         return;
       }
       if (els.catPhotos) {
         const catMap = {};
+        let bad = false;
         els.catPhotos.querySelectorAll("input[data-cat]").forEach((inp) => {
           const v = CM.vk.parsePhoto(inp.value);
           if (inp.value.trim() && v === null) {
@@ -660,10 +906,11 @@
               "Фото категории «" + inp.dataset.cat + "» не распознано.",
               "err",
             );
-            throw new Error("bad photo");
+            bad = true;
           }
           if (v) catMap[inp.dataset.cat] = v;
         });
+        if (bad) return;
         items = items.map((it) =>
           Object.assign({}, it, {
             attachment: (it.cat && catMap[it.cat]) || globalPhoto || "",
@@ -687,6 +934,7 @@
         "dim",
       );
       setRunning(true);
+      haptic(8);
       queue = new CM.vk.Queue(items, {
         delay: parseFloat(els.delay.value),
         attachment: globalPhoto || "",
@@ -702,7 +950,7 @@
           setRunning(false);
           queue = null;
           log(
-            (stopped ? "⏹ Завершено досрочно: " : "🏁 Готово: ") +
+            (stopped ? "⏹ Досрочно: " : "🏁 Готово: ") +
               ok +
               " отправлено, " +
               fail +
@@ -713,6 +961,7 @@
             "Рассылка завершена: " + ok + " ✓, " + fail + " ✗",
             fail ? "warn" : "ok",
           );
+          haptic(fail ? [10, 40, 10] : 12);
         },
       });
       queue.start();
@@ -725,7 +974,6 @@
   function refreshConsoles() {
     Object.values(consoles).forEach((c) => c.refresh());
   }
-
   function renderCatPhotoInputs() {
     const box = document.querySelector(
       "#consoleMotivate [data-role=catPhotos]",
@@ -741,13 +989,13 @@
           c.label +
           '<input type="text" data-cat="' +
           k +
-          '" placeholder="photo-123_456"></label>'
+          '" placeholder="photo-123_456" autocapitalize="none" spellcheck="false"></label>'
         );
       })
       .join("");
   }
 
-  /* ---------- Шкала ---------- */
+  /* ---------- Шкала / шаблоны ---------- */
   function scaleRows(sc, editable) {
     let html =
       "<tr><th>Первичный</th><th>Тестовый</th><th>Первичный</th><th>Тестовый</th></tr>";
@@ -755,7 +1003,7 @@
       const a = i,
         b = i + 16 <= 32 ? i + 16 : null;
       const cellA = editable
-        ? '<input type="number" min="0" max="100" data-p="' +
+        ? '<input type="number" min="0" max="100" inputmode="numeric" data-p="' +
           a +
           '" value="' +
           sc[a] +
@@ -765,7 +1013,7 @@
         b == null
           ? ""
           : editable
-            ? '<input type="number" min="0" max="100" data-p="' +
+            ? '<input type="number" min="0" max="100" inputmode="numeric" data-p="' +
               b +
               '" value="' +
               sc[b] +
@@ -786,6 +1034,7 @@
   }
   function renderScaleModal() {
     $("scaleTable").innerHTML = scaleRows(CM.state.scale, true);
+    $("scaleYear").textContent = CM.scale.SCALE_YEAR || 2026;
     updateScaleCheck();
   }
   function updateScaleCheck() {
@@ -795,17 +1044,16 @@
   }
   function renderGuideScale() {
     $("guideScale").innerHTML = scaleRows(CM.state.scale, false);
+    $("guideYear").textContent = CM.scale.SCALE_YEAR || 2026;
     $("guideCats").innerHTML =
       "<tr><th>Категория</th><th>Правило</th></tr>" +
-      "<tr><td>🏆 Сильные</td><td>тестовый балл ≥ порога (по умолчанию 70)</td></tr>" +
-      "<tr><td>📈 Рост / ⚖️ Стабильно / 💪 Просадка</td><td>середнячки: динамика к прошлому пробнику &gt; 0 / = 0 / &lt; 0</td></tr>" +
-      "<tr><td>🌱 Первый пробник</td><td>середнячок без прошлого пробника для сравнения</td></tr>" +
-      "<tr><td>📉 Слабые / долги</td><td>балл ниже порога (по умолчанию 50) или ≥ 3 долгов по ДЗ</td></tr>" +
-      "<tr><td>🆕 Новенькие</td><td>есть в текущем блоке, нет во входном и прошлом (или галочка вручную)</td></tr>" +
-      "<tr><td>🚨 Пропали</td><td>были в прошлых блоках, нет результата в текущем</td></tr>";
+      "<tr><td>🏆 Сильные</td><td>тестовый ≥ порога (70)</td></tr>" +
+      "<tr><td>📈 / ⚖️ / 💪</td><td>динамика к прошлому (или входному) &gt; 0 / = 0 / &lt; 0</td></tr>" +
+      "<tr><td>🌱 Первый</td><td>нет базы для сравнения</td></tr>" +
+      "<tr><td>📉 Слабые / долги</td><td>ниже порога (50) или ≥ 3 долгов</td></tr>" +
+      "<tr><td>🆕 Новенькие</td><td>нет во входном/прошлом</td></tr>" +
+      "<tr><td>🚨 Пропали</td><td>были раньше, нет в текущем</td></tr>";
   }
-
-  /* ---------- Шаблоны ---------- */
   let tplCat = "strong";
   function renderTplModal() {
     const S = CM.state;
@@ -831,12 +1079,13 @@
       "{имя_ласк}",
       "{балл}",
       "{балл_перв}",
+      "{процент}",
+      "{урок}",
       "{балл_прош}",
       "{разница}",
       "{динамика}",
       "{блок}",
       "{блок_прош}",
-      "{блок_вход}",
       "{тема}",
       "{долги_фраза}",
       "{умница|красавчик}",
@@ -850,15 +1099,19 @@
     const sample = {
       name: "Маша Иванова",
       sex: "f",
-      curTest: 92,
-      curPrim: 23,
-      prevTest: 90,
-      entryTest: 76,
+      curTest: 72,
+      curPrim: 13,
+      prevTest: 70,
+      entryTest: 70,
       delta: 2,
       debts: 1,
+      pct: { cur: 42 },
+      lessonTitle: "Урок № 4 Входной пробник",
     };
-    const ctx = CM.tpl.ctxFor(sample, { dim: false });
-    $("tplPreview").textContent = CM.tpl.render($("tplTextarea").value, ctx);
+    $("tplPreview").textContent = CM.tpl.render(
+      $("tplTextarea").value,
+      CM.tpl.ctxFor(sample, { dim: false }),
+    );
   }
 
   /* ---------- Красная зона ---------- */
@@ -883,13 +1136,15 @@
               "</span></label>",
           )
           .join("")
-      : '<p class="hint empty">Список пуст. Загрузи диалоги, подписчиков или вставь ссылки.</p>';
+      : '<p class="hint empty">Список пуст.</p>';
     updateRzCount();
   }
   function updateRzCount() {
-    const n = CM.state.rz.recipients.filter((r) => r.include).length;
-    $("rzCount").textContent = n;
+    $("rzCount").textContent = CM.state.rz.recipients.filter(
+      (r) => r.include,
+    ).length;
     refreshConsoles();
+    updateNavBadges();
   }
   function updateRzPreview() {
     const S = CM.state;
@@ -906,8 +1161,8 @@
   /* ---------- Оплаты ---------- */
   const PAY_FILTERS = [
     ["all", "Все"],
-    ["err", "🚨 Ошибки / без ID"],
-    ["linked", "✓ Диалог связан"],
+    ["err", "🚨 Без ID"],
+    ["linked", "✓ Связан"],
     ["wait", "⏳ Ожидают"],
     ["done", "✅ Оплачено"],
   ];
@@ -925,6 +1180,13 @@
         return true;
     }
   }
+  function payBadge(r) {
+    return r.linked
+      ? '<span class="link-badge ok">✓ диалог найден</span>'
+      : r.vkId
+        ? '<span class="link-badge id">ID есть, не подтверждён</span>'
+        : '<span class="link-badge no">🚨 нет ID</span>';
+  }
   function renderPayFilters() {
     const P = CM.state.pay;
     $("payFilters").innerHTML = PAY_FILTERS.map(
@@ -940,46 +1202,78 @@
         "</b></button>",
     ).join("");
   }
+  function payRowHTML(r) {
+    return (
+      '<tr data-id="' +
+      r.id +
+      '" class="' +
+      (r.vkId ? "" : "lost ") +
+      (r.include ? "" : "off") +
+      '">' +
+      '<td><input type="checkbox" data-f="include"' +
+      (r.include ? " checked" : "") +
+      "></td>" +
+      '<td><input class="name-in" data-f="name" value="' +
+      esc(r.name) +
+      '"></td>' +
+      '<td><input data-f="vk" value="' +
+      esc(r.vk) +
+      '" placeholder="id / ссылка" autocapitalize="none" spellcheck="false" style="font-family:var(--font-mono);font-size:12px"></td>' +
+      "<td>" +
+      payBadge(r) +
+      "</td>" +
+      '<td><select class="status-sel" data-f="status"><option value="wait"' +
+      (r.status === "wait" ? " selected" : "") +
+      '>⏳ Ожидает</option><option value="done"' +
+      (r.status === "done" ? " selected" : "") +
+      ">✅ Оплачено</option></select></td>" +
+      '<td><button type="button" class="row-del" data-act="del">✕</button></td></tr>'
+    );
+  }
+  function payCardHTML(r) {
+    return (
+      '<article class="scard' +
+      (r.vkId ? "" : " lost") +
+      (r.include ? "" : " off") +
+      '" data-id="' +
+      r.id +
+      '" style="--c:' +
+      (r.status === "done" ? "var(--green)" : "var(--amber)") +
+      '">' +
+      '<div class="scard-top"><input type="checkbox" data-f="include"' +
+      (r.include ? " checked" : "") +
+      ">" +
+      '<input class="name-in" data-f="name" value="' +
+      esc(r.name) +
+      '">' +
+      '<button type="button" class="scard-del" data-act="del">✕</button></div>' +
+      '<div class="scard-vk"><input data-f="vk" value="' +
+      esc(r.vk) +
+      '" placeholder="VK ID / ссылка" autocapitalize="none" spellcheck="false"></div>' +
+      '<div class="scard-meta">' +
+      payBadge(r) +
+      "</div>" +
+      '<div class="status-seg">' +
+      '<button type="button" data-act="status" data-val="wait" class="' +
+      (r.status === "wait" ? "on" : "") +
+      '">⏳ Ожидает</button>' +
+      '<button type="button" data-act="status" data-val="done" class="' +
+      (r.status === "done" ? "on" : "") +
+      '">✅ Оплачено</button></div></article>'
+    );
+  }
   function renderPayTable() {
     const P = CM.state.pay;
     const list = P.rows.filter((r) => payMatch(r, P.filter));
-    $("payBody").innerHTML = list.length
-      ? list
-          .map((r) => {
-            const badge = r.linked
-              ? '<span class="link-badge ok">✓ диалог найден</span>'
-              : r.vkId
-                ? '<span class="link-badge id">ID есть, диалог не подтверждён</span>'
-                : '<span class="link-badge no">🚨 нет ID</span>';
-            return (
-              '<tr data-id="' +
-              r.id +
-              '" class="' +
-              (r.vkId ? "" : "lost ") +
-              (r.include ? "" : "off") +
-              '">' +
-              '<td><input type="checkbox" data-f="include"' +
-              (r.include ? " checked" : "") +
-              "></td>" +
-              '<td><input class="name-in" data-f="name" value="' +
-              esc(r.name) +
-              '"></td>' +
-              '<td><input data-f="vk" value="' +
-              esc(r.vk) +
-              '" placeholder="id / ссылка" style="font-family:var(--font-mono);font-size:12px"></td>' +
-              "<td>" +
-              badge +
-              "</td>" +
-              '<td><select class="status-sel" data-f="status"><option value="wait"' +
-              (r.status === "wait" ? " selected" : "") +
-              '>⏳ Ожидает</option><option value="done"' +
-              (r.status === "done" ? " selected" : "") +
-              ">✅ Оплачено</option></select></td>" +
-              '<td><button type="button" class="row-del" data-act="del">✕</button></td></tr>'
-            );
-          })
-          .join("")
-      : '<tr><td colspan="6" style="text-align:center;color:var(--text-3);padding:26px">Загрузи файл или вставь таблицу</td></tr>';
+    if (isMobile()) {
+      $("payCards").innerHTML = list.length
+        ? list.map(payCardHTML).join("")
+        : '<div class="scard-empty">Загрузи файл или вставь таблицу.</div>';
+    } else {
+      $("payBody").innerHTML = list.length
+        ? list.map(payRowHTML).join("")
+        : '<tr><td colspan="6" style="text-align:center;color:var(--text-3);padding:26px">Загрузи файл или вставь таблицу</td></tr>';
+    }
     renderPayFilters();
     renderPayCounters();
     refreshConsoles();
@@ -993,6 +1287,10 @@
     $("payNoId").textContent = noId;
     $("payBanner").hidden = noId === 0;
     $("payErrCount").textContent = noId;
+    $("paySelCount").textContent = P.rows.filter(
+      (r) => payMatch(r, P.filter) && r.include,
+    ).length;
+    updateNavBadges();
   }
   function renderPayPreview() {
     const P = CM.state.pay;
@@ -1018,7 +1316,6 @@
     });
   }
 
-  /* ---------- Копирование ---------- */
   async function copyText(text) {
     try {
       await navigator.clipboard.writeText(text);
@@ -1046,21 +1343,26 @@
     confirm,
     open,
     close,
+    initSheets,
+    isMobile,
+    onBreakpoint,
+    haptic,
+    fitTextarea,
     renderHeader,
     renderBlockGrid,
     renderSlots,
     refreshSlotCard,
     renderSummary,
     updateAnalyzeHint,
-    renderHead,
     renderTable,
     refreshRow,
     renderChips,
     renderCounters,
     renderLost,
     visibleStudents,
+    updateBulk,
+    updateNavBadges,
     renderCards,
-    cardHTML,
     makeConsole,
     refreshConsoles,
     renderCatPhotoInputs,
@@ -1068,7 +1370,6 @@
     renderScaleModal,
     updateScaleCheck,
     renderGuideScale,
-    scaleRows,
     renderTplModal,
     updateTplPreview,
     setTplCat: (c) => {

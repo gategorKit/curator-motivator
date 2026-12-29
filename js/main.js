@@ -1,16 +1,19 @@
-/* Сборка приложения: события, пайплайн анализа, генерация, рассылки, красная зона, оплаты. */
+/* События и пайплайн: импорт ЛК, анализ, генерация, рассылки, очистки. */
 (function () {
   const CM = window.CM;
   const S = CM.state;
-  const { $, esc, toast } = CM.ui;
+  const { $, toast } = CM.ui;
 
-  /* ---------- Инициализация ---------- */
   function init() {
     $("tokenInput").value = S.token;
     $("strongRange").value = S.strong;
     $("strongVal").textContent = S.strong;
     $("weakRange").value = S.weak;
     $("weakVal").textContent = S.weak;
+    $("sortSelect").value = S.sort;
+    $("dimToggle").checked = S.dim;
+    $("lkCmd").textContent = CM.lk.COMMAND;
+    $("lkBook").textContent = CM.lk.BOOKMARKLET;
     CM.ui.renderBlockGrid();
     selectBlock(S.block, true);
     CM.ui.renderCatPhotoInputs();
@@ -20,15 +23,20 @@
     CM.ui.updateRzPreview();
     CM.ui.renderRzList();
     CM.ui.renderPayTable();
-
     CM.ui.makeConsole("consoleMotivate", { items: motivateItems });
     CM.ui.makeConsole("consoleRedzone", { items: rzItems });
     CM.ui.makeConsole("consolePayments", { items: payItems });
-
     bindEvents();
+    CM.ui.initSheets();
     setupReveal();
     setupParallax();
+    CM.ui.updateNavBadges();
     if (S.token) CM.ui.renderHeader();
+    CM.ui.onBreakpoint(() => {
+      CM.ui.renderTable();
+      CM.ui.renderPayTable();
+      CM.ui.renderCards();
+    });
   }
 
   function selectBlock(n, first) {
@@ -40,7 +48,6 @@
     CM.ui.renderHeader();
     CM.ui.renderBlockGrid();
     CM.ui.renderSlots();
-    CM.ui.renderHead();
     CM.ui.renderTable();
     CM.ui.renderCards();
     CM.ui.updateRzPreview();
@@ -48,8 +55,6 @@
       toast(
         "Блок " +
           n +
-          " · " +
-          CM.blocks.meta(n).month +
           ": слоты " +
           CM.blocks
             .slotsFor(n)
@@ -59,90 +64,144 @@
       );
   }
 
-  /* ---------- Данные слотов ---------- */
-  function loadSlotRows(key, rows, source) {
+  /* ---------- Импорт ---------- */
+  function applyImport(key, payload, source) {
     const slot = S.slots[key];
-    if (!rows || rows.length < 2) {
-      toast("В таблице слишком мало строк.", "err");
-      return;
+    if (payload.lk) {
+      slot.lk = payload.lk;
+      slot.rows = null;
+      slot.lessonIdx = CM.lk.defaultLesson(payload.lk, key);
+      CM.parse.extract(slot);
+      CM.ui.renderSlots();
+      CM.store.persistBlock();
+      const l =
+        slot.lessonIdx >= 0
+          ? payload.lk.lessons[slot.lessonIdx].title
+          : "не выбран";
+      toast(
+        "ЛК-импорт (" +
+          payload.lk.source +
+          "): " +
+          payload.lk.students.length +
+          " учеников. Урок: " +
+          l,
+        "ok",
+      );
+      if (payload.lk.mismatch > 0 || payload.lk.source === "raw") {
+        toast(
+          "Сырой текст может съехать по столбцам. Надёжнее: Ctrl+V с HTML или 🧩 команда для ЛК.",
+          "warn",
+        );
+      }
+    } else {
+      const rows = payload.rows;
+      if (!rows || rows.length < 2) {
+        toast("В таблице слишком мало строк.", "err");
+        return;
+      }
+      const det = CM.parse.detectColumns(rows);
+      const start = det.headerRow >= 0 ? det.headerRow + 1 : 0;
+      if (CM.parse.dateNameRatio(rows, det.nameIdx, start) > 0.3) {
+        toast(
+          "Похоже, таблица порвалась на строки (имена = даты). Используй 🧩 команду для ЛК или Ctrl+V прямо с сайта.",
+          "err",
+        );
+        return;
+      }
+      slot.lk = null;
+      slot.rows = rows;
+      slot.headerRow = det.headerRow;
+      slot.hasHeader = det.headerRow >= 0;
+      slot.nameIdx = det.nameIdx;
+      slot.scoreIdx = det.scoreIdx;
+      CM.parse.extract(slot);
+      CM.ui.renderSlots();
+      CM.store.persistBlock();
+      toast(
+        "Слот «" +
+          key +
+          "»: " +
+          slot.list.length +
+          " учеников (" +
+          source +
+          ")",
+        "ok",
+      );
     }
-    const det = CM.parse.detectColumns(rows);
-    slot.rows = rows;
-    slot.headerRow = det.headerRow;
-    slot.hasHeader = det.headerRow >= 0;
-    slot.nameIdx = det.nameIdx;
-    slot.scoreIdx = det.scoreIdx;
-    CM.parse.extract(slot);
-    CM.ui.renderSlots();
-    CM.store.persistBlock();
-    toast(
-      "Блок-слот «" +
-        key +
-        "»: " +
-        slot.list.length +
-        " учеников (" +
-        source +
-        ")",
-      "ok",
-    );
+  }
+
+  function handlePaste(key, text, html) {
+    const rows = CM.parse.splitTable(text);
+    const lk = CM.lk.detect(text, html, rows);
+    if (lk) applyImport(key, { lk }, "ЛК");
+    else applyImport(key, { rows }, "вставка");
   }
 
   async function loadSlotFile(key, file) {
     try {
+      toast("Читаю файл…");
       const rows = await CM.parse.fromFile(file);
-      loadSlotRows(key, rows, file.name);
+      const lk = CM.lk.detect(
+        rows.map((r) => r.join("\t")).join("\n"),
+        null,
+        rows,
+      );
+      if (lk) applyImport(key, { lk }, file.name);
+      else applyImport(key, { rows }, file.name);
     } catch (e) {
       toast(e.message, "err");
     }
   }
 
-  /* ---------- Анализ ---------- */
+  /* ---------- Анализ / генерация ---------- */
   function analyze() {
     const cur = S.slots.cur;
     if (!cur || !cur.list.length) {
-      toast("Сначала загрузи текущий блок.", "warn");
+      toast("Сначала загрузи текущий блок и выбери урок.", "warn");
       return;
     }
     Object.keys(S.slots).forEach((k) => CM.parse.extract(S.slots[k]));
     S.students = CM.parse.merge(S.slots, S.block, S.students);
     CM.parse.recalc();
-    CM.ui.renderHead();
     CM.ui.renderTable();
     CM.ui.renderCards();
     CM.store.persistBlock();
     const lost = S.students.filter((s) => s.cat === "lost").length;
     const nw = S.students.filter((s) => s.isNew).length;
     toast(
-      "Анализ готово: " +
+      "Анализ: " +
         S.students.length +
         " учеников" +
         (lost ? ", " + lost + " потеряшек" : "") +
         (nw ? ", " + nw + " новеньких" : ""),
       "ok",
     );
+    CM.ui.haptic(8);
     $("tableSection").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  /* ---------- Генерация ---------- */
-  function generate() {
+  function generate(silent) {
     const targets = S.students.filter((s) => s.include);
     if (!targets.length) {
-      toast("Отметь учеников галочками в таблице.", "warn");
+      if (!silent) toast("Отметь учеников галочками.", "warn");
       return;
     }
-    let n = 0;
     targets.forEach((s) => {
-      const tpl = CM.store.getTpl(S.block, s.cat);
-      S.generated[s.id] = CM.tpl.render(tpl, CM.tpl.ctxFor(s, { dim: S.dim }));
-      n++;
+      S.generated[s.id] = CM.tpl.render(
+        CM.store.getTpl(S.block, s.cat),
+        CM.tpl.ctxFor(s, { dim: S.dim }),
+      );
     });
     Object.keys(S.generated).forEach((id) => {
       if (!targets.find((s) => s.id === id)) delete S.generated[id];
     });
     CM.ui.renderCards();
     CM.store.persistBlock();
-    toast("Собрано " + n + " персональных сообщений ✨", "ok");
-    $("cardsSection").scrollIntoView({ behavior: "smooth", block: "start" });
+    if (!silent) {
+      toast("Собрано " + targets.length + " сообщений ✨", "ok");
+      CM.ui.haptic(8);
+      $("cardsSection").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   }
 
   function motivateItems() {
@@ -155,6 +214,168 @@
         text: S.generated[s.id],
         cat: s.cat,
       }));
+  }
+
+  /* ---------- Долги из ЛК ---------- */
+  function debtsFromLk() {
+    const cur = S.slots.cur;
+    if (!cur || !cur.lk || cur.lessonIdx < 0) {
+      toast("Нужен текущий слот с данными ЛК и выбранным уроком.", "warn");
+      return;
+    }
+    const withCells = S.students.filter((s) => s.cellsCur);
+    if (!withCells.length) {
+      toast("Запусти анализ после ЛК-импорта.", "warn");
+      return;
+    }
+    CM.ui.confirm(
+      "Посчитать долги как уроки с прошедшим дедлайном без результата? Внимание: «на проверке» тоже без результата — спорные строки проверь вручную.",
+      () => {
+        CM.ui.close();
+        const now = Date.now();
+        let n = 0;
+        withCells.forEach((s) => {
+          s.debts = s.cellsCur.filter(
+            (c) => c.deadline && c.deadline < now && c.pct == null,
+          ).length;
+          n++;
+        });
+        CM.parse.recalc();
+        CM.ui.renderTable();
+        CM.store.persistBlock();
+        toast("Долги пересчитаны по дедлайнам: " + n + " учеников 📅", "ok");
+      },
+    );
+  }
+
+  /* ---------- Очистки ---------- */
+  function clearStudents() {
+    if (!S.students.length) {
+      toast("Учеников нет.", "warn");
+      return;
+    }
+    CM.ui.confirm(
+      "Очистить учеников, анализ и сообщения блока " +
+        S.block +
+        "? Таблицы слотов останутся.",
+      () => {
+        CM.ui.close();
+        const backup = { students: S.students, generated: S.generated };
+        S.students = [];
+        S.generated = {};
+        CM.ui.renderTable();
+        CM.ui.renderCards();
+        CM.store.persistBlock();
+        toast("Ученики очищены", "warn", {
+          label: "Вернуть",
+          fn: () => {
+            S.students = backup.students;
+            S.generated = backup.generated;
+            CM.parse.recalc();
+            CM.ui.renderTable();
+            CM.ui.renderCards();
+            CM.store.persistBlock();
+          },
+        });
+      },
+    );
+  }
+  function clearMsgs() {
+    const ids = Object.keys(S.generated);
+    if (!ids.length) {
+      toast("Сообщений нет.", "warn");
+      return;
+    }
+    const backup = S.generated;
+    S.generated = {};
+    CM.ui.renderCards();
+    CM.store.persistBlock();
+    toast("Сообщения очищены (" + ids.length + ")", "warn", {
+      label: "Вернуть",
+      fn: () => {
+        S.generated = backup;
+        CM.ui.renderCards();
+        CM.store.persistBlock();
+      },
+    });
+  }
+  function resetBlockData() {
+    const backup = {
+      slots: S.slots,
+      students: S.students,
+      generated: S.generated,
+    };
+    S.slots = CM.store.emptySlots(S.block);
+    S.students = [];
+    S.generated = {};
+    CM.ui.renderSlots();
+    CM.ui.renderTable();
+    CM.ui.renderCards();
+    CM.store.persistBlock();
+    toast("Блок " + S.block + " очищен", "warn", {
+      label: "Вернуть",
+      fn: () => {
+        S.slots = backup.slots;
+        S.students = backup.students;
+        S.generated = backup.generated;
+        CM.parse.recalc();
+        CM.ui.renderSlots();
+        CM.ui.renderTable();
+        CM.ui.renderCards();
+        CM.store.persistBlock();
+      },
+    });
+  }
+
+  /* ---------- Правки учеников ---------- */
+  function studentChanged(el) {
+    const host = el.closest("[data-id]");
+    if (!host) return;
+    const s = S.students.find((x) => x.id === host.dataset.id);
+    if (!s) return;
+    const f = el.dataset.f;
+    if (f === "include") s.include = el.checked;
+    else if (f === "name") s.name = el.value.trim() || s.name;
+    else if (f === "vk") {
+      s.vk = el.value.trim();
+      s.vkId = CM.parse.parseVk(s.vk).id;
+    } else if (f === "debts")
+      s.debts = Math.max(0, parseInt(el.value, 10) || 0);
+    else if (f === "isNew") s.isNew = el.checked;
+    else if (f === "catOverride") s.catOverride = el.value;
+    else if (f === "raw") {
+      const key = el.dataset.slot;
+      const parsed = CM.scale.parseCell(el.value);
+      s.raw[key] = parsed ? parsed.v : null;
+      s.hint[key] = parsed ? parsed.hint : null;
+      if (s.pct) s.pct[key] = null; // ручная правка — уже баллы, не проценты
+      s.lost = s.raw.cur == null && (s.raw.entry != null || s.raw.prev != null);
+    }
+    CM.parse.recalc();
+    CM.ui.refreshRow(host, s);
+    CM.store.persistBlock();
+    CM.ui.refreshConsoles();
+  }
+  function removeStudent(id) {
+    const idx = S.students.findIndex((x) => x.id === id);
+    if (idx < 0) return;
+    const removed = S.students.splice(idx, 1)[0];
+    const gen = S.generated[removed.id];
+    delete S.generated[removed.id];
+    CM.ui.renderTable();
+    CM.ui.renderCards();
+    CM.store.persistBlock();
+    toast("«" + removed.name + "» удалён", "warn", {
+      label: "Вернуть",
+      fn: () => {
+        S.students.splice(idx, 0, removed);
+        if (gen != null) S.generated[removed.id] = gen;
+        CM.parse.recalc();
+        CM.ui.renderTable();
+        CM.ui.renderCards();
+        CM.store.persistBlock();
+      },
+    });
   }
 
   /* ---------- Красная зона ---------- */
@@ -179,11 +400,11 @@
     });
     S.rz.recipients = [...existing.values()];
     CM.ui.renderRzList();
-    toast(label + ": " + list.length + " получателей", "ok");
+    toast(label + ": " + list.length, "ok");
   }
   async function rzLoadDialogs() {
     try {
-      toast("Загружаю диалоги группы…");
+      toast("Загружаю диалоги…");
       const list = await CM.vk.loadDialogs();
       S.vk.dialogs = list;
       rzSetRecipients(list, "Диалоги");
@@ -209,7 +430,7 @@
       .map((l) => l.trim())
       .filter(Boolean);
     if (!lines.length) {
-      toast("Вставь хотя бы одну ссылку.", "warn");
+      toast("Вставь ссылки.", "warn");
       return;
     }
     const out = [];
@@ -218,16 +439,12 @@
       const p = CM.parse.parseVk(l);
       if (p.id) out.push({ id: p.id, name: "id" + p.id, sex: null });
       else if (p.screen) screens.push(p.screen);
-      else toast("Не распознано: " + l, "warn");
     });
     for (const sc of screens) {
       try {
         const id = await CM.vk.resolveScreen(sc);
         if (id) out.push({ id, name: sc, sex: null });
-        else toast("Не пользователь: " + sc, "warn");
-      } catch (e) {
-        toast(sc + ": " + e.message, "err");
-      }
+      } catch (e) {}
     }
     if (out.length) {
       try {
@@ -240,9 +457,7 @@
             o.sex = u.sex === 1 ? "f" : u.sex === 2 ? "m" : null;
           }
         });
-      } catch (e) {
-        /* имена не критичны */
-      }
+      } catch (e) {}
     }
     rzSetRecipients(out, "Ссылки");
     $("linksText").value = "";
@@ -250,12 +465,11 @@
   }
 
   /* ---------- Оплаты ---------- */
-  const PAY_NAME = /фио|имя|ученик|фамил|name/i;
   const PAY_VK = /vk|вк|ссылк|id|контакт/i;
   const PAY_STATUS = /оплат|статус|paid|status/i;
   function payFromRows(rows, source) {
     if (!rows || rows.length < 2) {
-      toast("В таблице слишком мало строк.", "err");
+      toast("Мало строк.", "err");
       return;
     }
     const det = CM.parse.detectColumns(rows);
@@ -263,21 +477,21 @@
     let vkIdx = h.findIndex((c) => PAY_VK.test(c));
     let stIdx = h.findIndex((c) => PAY_STATUS.test(c));
     const width = Math.max(...rows.map((r) => r.length));
-    if (vkIdx < 0) {
+    if (vkIdx < 0)
       for (let c = 0; c < width; c++) {
         if (c === det.nameIdx) continue;
-        const hits = rows
-          .slice(1, 30)
-          .filter(
-            (r) => CM.parse.parseVk(r[c]).id || CM.parse.parseVk(r[c]).screen,
-          ).length;
-        if (hits > 3) {
+        if (
+          rows
+            .slice(1, 30)
+            .filter(
+              (r) => CM.parse.parseVk(r[c]).id || CM.parse.parseVk(r[c]).screen,
+            ).length > 3
+        ) {
           vkIdx = c;
           break;
         }
       }
-    }
-    if (stIdx < 0) {
+    if (stIdx < 0)
       for (let c = 0; c < width; c++) {
         if (
           rows
@@ -290,13 +504,12 @@
           break;
         }
       }
-    }
     const start = det.headerRow >= 0 ? det.headerRow + 1 : 0;
     const out = [];
     for (let i = start; i < rows.length; i++) {
       const r = rows[i];
       const name = (r[det.nameIdx] || "").trim();
-      if (!name) continue;
+      if (!name || CM.lk.isDateName(name)) continue;
       const vkRaw = vkIdx >= 0 ? (r[vkIdx] || "").trim() : "";
       const p = CM.parse.parseVk(vkRaw);
       const stTxt = stIdx >= 0 ? r[stIdx] || "" : "";
@@ -316,47 +529,28 @@
       });
     }
     S.pay.rows = out;
-    $("payFileStatus").textContent =
-      source +
-      ": распознано " +
-      out.length +
-      " строк. Столбцы: имя «" +
-      (h[det.nameIdx] || "A") +
-      "», VK «" +
-      (vkIdx >= 0 ? h[vkIdx] || "?" : "не найден") +
-      "», статус «" +
-      (stIdx >= 0 ? h[stIdx] || "?" : "не найден") +
-      "».";
+    $("payFileStatus").textContent = source + ": " + out.length + " строк.";
     CM.ui.renderPayTable();
-    toast("Таблица оплат: " + out.length + " учеников", "ok");
+    toast("Оплаты: " + out.length + " учеников", "ok");
   }
   async function payMatch() {
     try {
       if (!S.vk.dialogs.length) {
-        toast("Загружаю диалоги группы…");
+        toast("Загружаю диалоги…");
         S.vk.dialogs = await CM.vk.loadDialogs();
       }
       const dlg = new Set(S.vk.dialogs.map((d) => d.id));
-      let resolved = 0;
       for (const r of S.pay.rows) {
         if (!r.vkId && r.screen) {
           try {
             r.vkId = await CM.vk.resolveScreen(r.screen);
-            if (r.vkId) resolved++;
           } catch (e) {}
         }
         r.linked = !!(r.vkId && dlg.has(r.vkId));
         if (!r.vkId) r.include = false;
       }
       CM.ui.renderPayTable();
-      const ok = S.pay.rows.filter((r) => r.linked).length;
-      toast(
-        "Сверка: " +
-          ok +
-          " диалогов найдено" +
-          (resolved ? ", " + resolved + " ID распознано по ссылкам" : ""),
-        "ok",
-      );
+      toast("Связано: " + S.pay.rows.filter((r) => r.linked).length, "ok");
     } catch (e) {
       toast(e.message, "err");
     }
@@ -366,19 +560,39 @@
       .filter((r) => r.include && r.vkId)
       .map((r) => ({ name: r.name, peer: r.vkId, text: CM.ui.payTextFor(r) }));
   }
+  function payChanged(el) {
+    const host = el.closest("[data-id]");
+    if (!host) return;
+    const r = S.pay.rows.find((x) => x.id === host.dataset.id);
+    if (!r) return;
+    const f = el.dataset.f;
+    if (f === "include") r.include = el.checked;
+    else if (f === "name") r.name = el.value.trim() || r.name;
+    else if (f === "vk") {
+      r.vk = el.value.trim();
+      const p = CM.parse.parseVk(r.vk);
+      r.vkId = p.id;
+      r.screen = p.screen;
+      r.linked = false;
+      if (!r.vkId && !r.screen) r.include = false;
+    } else if (f === "status") r.status = el.value;
+    CM.ui.renderPayTable();
+  }
 
   /* ---------- Имена из ВК ---------- */
   async function vkNames() {
-    const ids = [];
-    S.students.forEach((s) => {
+    for (const s of S.students) {
       const p = CM.parse.parseVk(s.vk);
-      if (p.id) {
-        s.vkId = p.id;
-        ids.push(p.id);
+      if (p.id) s.vkId = p.id;
+      else if (p.screen && !s.vkId) {
+        try {
+          s.vkId = await CM.vk.resolveScreen(p.screen);
+        } catch (e) {}
       }
-    });
+    }
+    const ids = S.students.filter((s) => s.vkId).map((s) => s.vkId);
     if (!ids.length) {
-      toast("Ни у одного ученика нет числового VK ID.", "warn");
+      toast("Нет VK ID.", "warn");
       return;
     }
     try {
@@ -396,30 +610,37 @@
       CM.parse.recalc();
       CM.ui.renderTable();
       CM.store.persistBlock();
-      toast("Имена обновлены из ВК: " + n, "ok");
+      toast("Имена из ВК: " + n, "ok");
     } catch (e) {
       toast(e.message, "err");
     }
   }
 
+  function switchView(name) {
+    document
+      .querySelectorAll("#tabs button, #bottomnav button")
+      .forEach((x) => x.classList.toggle("on", x.dataset.view === name));
+    document
+      .querySelectorAll(".view")
+      .forEach((v) => v.classList.toggle("on", v.id === "view-" + name));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (name === "redzone") CM.ui.updateRzPreview();
+  }
+
   /* ---------- События ---------- */
   function bindEvents() {
-    // Вкладки
     $("tabs").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-view]");
-      if (!b) return;
-      document
-        .querySelectorAll("#tabs button")
-        .forEach((x) => x.classList.toggle("on", x === b));
-      document
-        .querySelectorAll(".view")
-        .forEach((v) =>
-          v.classList.toggle("on", v.id === "view-" + b.dataset.view),
-        );
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      if (b) switchView(b.dataset.view);
+    });
+    $("bottomnav").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-view]");
+      if (b) {
+        switchView(b.dataset.view);
+        CM.ui.haptic(4);
+      }
     });
 
-    // Пол куратора
     $("curatorGender").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-g]");
       if (!b) return;
@@ -430,7 +651,6 @@
       CM.ui.renderPayPreview();
     });
 
-    // Ключ ВК
     $("tokenEye").addEventListener("click", () => {
       const i = $("tokenInput");
       i.type = i.type === "password" ? "text" : "password";
@@ -440,12 +660,7 @@
       CM.store.save("token", S.token);
       S.vk.connected = false;
       CM.ui.renderHeader();
-      toast(
-        S.token
-          ? "Ключ сохранён в браузере. Нажми «Проверить связь». "
-          : "Ключ очищен.",
-        "ok",
-      );
+      toast(S.token ? "Ключ сохранён." : "Ключ очищен.", "ok");
     });
     $("tokenCheck").addEventListener("click", async () => {
       S.token = $("tokenInput").value.trim();
@@ -454,12 +669,8 @@
         const g = await CM.vk.checkToken();
         CM.ui.renderHeader();
         $("tokenHint").textContent =
-          "✓ Подключено: «" +
-          g.name +
-          "» (id" +
-          g.id +
-          "). Сообщения доступны.";
-        toast("Связь с группой «" + g.name + "» установлена ⚡", "ok");
+          "✓ «" + g.name + "» (id" + g.id + "). Сообщения доступны.";
+        toast("Связь установлена ⚡", "ok");
       } catch (e) {
         S.vk.connected = false;
         CM.ui.renderHeader();
@@ -467,14 +678,29 @@
         toast(e.message, "err");
       }
     });
+    document.querySelectorAll("[data-goto-token]").forEach((b) =>
+      b.addEventListener("click", () => {
+        switchView("motivate");
+        setTimeout(() => {
+          const p = $("tokenPanel");
+          p.scrollIntoView({ behavior: "smooth", block: "center" });
+          p.classList.remove("flash");
+          void p.offsetWidth;
+          p.classList.add("flash");
+        }, 60);
+      }),
+    );
 
-    // Блоки
-    $("blockGrid").addEventListener("click", (e) => {
+    const blockClick = (e) => {
       const b = e.target.closest("button[data-block]");
-      if (b && +b.dataset.block !== S.block) selectBlock(+b.dataset.block);
-    });
+      if (b && +b.dataset.block !== S.block) {
+        selectBlock(+b.dataset.block);
+        CM.ui.haptic(4);
+      }
+    };
+    $("blockGrid").addEventListener("click", blockClick);
+    $("blockStrip").addEventListener("click", blockClick);
 
-    // Пороги
     $("strongRange").addEventListener("input", (e) => {
       S.strong = +e.target.value;
       $("strongVal").textContent = S.strong;
@@ -490,15 +716,36 @@
       CM.ui.renderTable();
     });
 
-    // Слоты: вставка, файлы, drag-drop, маппинг
+    // Команда для ЛК
+    $("lkBtn").addEventListener("click", () => CM.ui.open("modal-lk"));
+    $("lkCopyCmd").addEventListener("click", async () => {
+      toast(
+        (await CM.ui.copyText(CM.lk.COMMAND))
+          ? "Команда скопирована. Вставь в консоль ЛК (F12)."
+          : "Не удалось скопировать",
+        "ok",
+      );
+    });
+    $("lkCopyBook").addEventListener("click", async () => {
+      toast(
+        (await CM.ui.copyText(CM.lk.BOOKMARKLET))
+          ? "Букмарклет скопирован. Вставь в адрес новой закладки."
+          : "Не удалось скопировать",
+        "ok",
+      );
+    });
+
+    // Слоты
     const slotsBox = $("slots");
     slotsBox.addEventListener("paste", (e) => {
-      const ta = e.target.closest("textarea[data-role=paste]");
-      if (!ta) return;
+      const card = e.target.closest(".slot");
+      if (!card) return;
       e.preventDefault();
       const text = (e.clipboardData || window.clipboardData).getData("text");
-      const key = ta.closest(".slot").dataset.slot;
-      loadSlotRows(key, CM.parse.splitTable(text), "вставка Ctrl+V");
+      const html = (e.clipboardData || window.clipboardData).getData(
+        "text/html",
+      );
+      handlePaste(card.dataset.slot, text, html);
     });
     slotsBox.addEventListener("change", (e) => {
       const card = e.target.closest(".slot");
@@ -508,6 +755,20 @@
       if (e.target.matches("input[type=file]") && e.target.files[0]) {
         loadSlotFile(key, e.target.files[0]);
         e.target.value = "";
+      } else if (e.target.matches("[data-role=lkLesson]")) {
+        slot.lessonIdx = +e.target.value;
+        CM.parse.extract(slot);
+        CM.ui.refreshSlotCard(key);
+        CM.store.persistBlock();
+      } else if (e.target.matches("[data-role=lkMax]")) {
+        slot.maxPrim = Math.max(
+          1,
+          Math.min(100, parseInt(e.target.value, 10) || 32),
+        );
+        e.target.value = slot.maxPrim;
+        CM.parse.extract(slot);
+        CM.ui.refreshSlotCard(key);
+        CM.store.persistBlock();
       } else if (e.target.matches("[data-role=mapName]")) {
         slot.nameIdx = +e.target.value;
         CM.parse.extract(slot);
@@ -531,115 +792,107 @@
       const b = e.target.closest("button[data-act=clear]");
       if (!b) return;
       const key = b.closest(".slot").dataset.slot;
-      S.slots[key] = CM.store.emptySlots(S.block)[key];
+      S.slots[key] = CM.store.emptySlot();
       CM.ui.renderSlots();
       CM.store.persistBlock();
+      toast("Слот «" + key + "» очищен", "ok");
     });
     slotsBox.addEventListener("dragover", (e) => {
-      const card = e.target.closest(".slot");
-      if (card) {
+      const c = e.target.closest(".slot");
+      if (c) {
         e.preventDefault();
-        card.classList.add("drag");
+        c.classList.add("drag");
       }
     });
     slotsBox.addEventListener("dragleave", (e) => {
-      const card = e.target.closest(".slot");
-      if (card) card.classList.remove("drag");
+      const c = e.target.closest(".slot");
+      if (c) c.classList.remove("drag");
     });
     slotsBox.addEventListener("drop", (e) => {
-      const card = e.target.closest(".slot");
-      if (!card) return;
+      const c = e.target.closest(".slot");
+      if (!c) return;
       e.preventDefault();
-      card.classList.remove("drag");
+      c.classList.remove("drag");
       const f = e.dataTransfer.files[0];
-      if (f) loadSlotFile(card.dataset.slot, f);
+      if (f) loadSlotFile(c.dataset.slot, f);
     });
 
     $("analyzeBtn").addEventListener("click", analyze);
     $("lostFilterBtn").addEventListener("click", () => {
       S.filter = "lost";
+      CM.store.savePrefs();
       CM.ui.renderTable();
       $("tableSection").scrollIntoView({ behavior: "smooth" });
     });
+    $("debtsBtn").addEventListener("click", debtsFromLk);
+    $("clearStudentsBtn").addEventListener("click", clearStudents);
+    $("clearMsgsBtn").addEventListener("click", clearMsgs);
 
-    // Таблица: поиск, сортировка, фильтры
     $("searchInput").addEventListener("input", (e) => {
       S.query = e.target.value;
       CM.ui.renderTable();
     });
     $("sortSelect").addEventListener("change", (e) => {
       S.sort = e.target.value;
+      CM.store.savePrefs();
       CM.ui.renderTable();
     });
     $("filterChips").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-filter]");
       if (b) {
         S.filter = b.dataset.filter;
+        CM.store.savePrefs();
         CM.ui.renderTable();
       }
     });
-
-    // Таблица: инлайн-правки
-    $("studentBody").addEventListener("change", (e) => {
-      const tr = e.target.closest("tr[data-id]");
-      if (!tr) return;
-      const s = S.students.find((x) => x.id === tr.dataset.id);
-      if (!s) return;
-      const f = e.target.dataset.f;
-      if (f === "include") s.include = e.target.checked;
-      else if (f === "name") s.name = e.target.value.trim() || s.name;
-      else if (f === "vk") {
-        s.vk = e.target.value.trim();
-        s.vkId = CM.parse.parseVk(s.vk).id;
-      } else if (f === "debts")
-        s.debts = Math.max(0, parseInt(e.target.value, 10) || 0);
-      else if (f === "isNew") s.isNew = e.target.checked;
-      else if (f === "catOverride") s.catOverride = e.target.value;
-      else if (f === "raw") {
-        const key = e.target.dataset.slot;
-        const parsed = CM.scale.parseCell(e.target.value);
-        s.raw[key] = parsed ? parsed.v : null;
-        s.hint[key] = parsed ? parsed.hint : null;
-        s.lost =
-          s.raw.cur == null && (s.raw.entry != null || s.raw.prev != null);
-      }
-      CM.parse.recalc();
-      CM.ui.refreshRow(tr, s);
+    $("studentBulk").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-bulk]");
+      if (!b) return;
+      CM.ui.visibleStudents().forEach((s) => {
+        s.include = b.dataset.bulk === "all";
+      });
+      CM.ui.renderTable();
       CM.store.persistBlock();
       CM.ui.refreshConsoles();
     });
-    $("studentBody").addEventListener("click", (e) => {
-      const b = e.target.closest("button[data-act=del]");
+
+    $("studentBody").addEventListener("change", (e) =>
+      studentChanged(e.target),
+    );
+    $("studentCards").addEventListener("change", (e) =>
+      studentChanged(e.target),
+    );
+    const studentClick = (e) => {
+      const b = e.target.closest("button[data-act]");
       if (!b) return;
-      const tr = b.closest("tr[data-id]");
-      const idx = S.students.findIndex((x) => x.id === tr.dataset.id);
-      if (idx < 0) return;
-      const removed = S.students.splice(idx, 1)[0];
-      const gen = S.generated[removed.id];
-      delete S.generated[removed.id];
-      CM.ui.renderTable();
-      CM.ui.renderCards();
-      CM.store.persistBlock();
-      toast("Ученик «" + removed.name + "» удалён", "warn", {
-        label: "Вернуть",
-        fn: () => {
-          S.students.splice(idx, 0, removed);
-          if (gen != null) S.generated[removed.id] = gen;
-          CM.parse.recalc();
-          CM.ui.renderTable();
-          CM.ui.renderCards();
-          CM.store.persistBlock();
-        },
-      });
-    });
+      const host = b.closest("[data-id]");
+      if (!host) return;
+      if (b.dataset.act === "del") {
+        removeStudent(host.dataset.id);
+        return;
+      }
+      if (b.dataset.act === "inc" || b.dataset.act === "dec") {
+        const s = S.students.find((x) => x.id === host.dataset.id);
+        if (!s) return;
+        s.debts = Math.max(
+          0,
+          (s.debts || 0) + (b.dataset.act === "inc" ? 1 : -1),
+        );
+        const inp = host.querySelector("input[data-f=debts]");
+        if (inp) inp.value = s.debts;
+        CM.parse.recalc();
+        CM.ui.refreshRow(host, s);
+        CM.store.persistBlock();
+        CM.ui.refreshConsoles();
+      }
+    };
+    $("studentBody").addEventListener("click", studentClick);
+    $("studentCards").addEventListener("click", studentClick);
 
     $("vkNamesBtn").addEventListener("click", vkNames);
     $("newbieAutoBtn").addEventListener("click", () => {
       if (S.block === 1) {
-        toast(
-          "В блоке 1 все ученики новые — используй галочку 🆕 вручную.",
-          "warn",
-        );
+        toast("В блоке 1 все новые — галочка 🆕 вручную.", "warn");
         return;
       }
       let n = 0;
@@ -657,13 +910,9 @@
       CM.parse.recalc();
       CM.ui.renderTable();
       CM.store.persistBlock();
-      toast(
-        n ? "Отмечено новеньких: " + n + " 🆕" : "Новых совпадений не найдено.",
-        n ? "ok" : "warn",
-      );
+      toast(n ? "Новеньких: " + n : "Совпадений нет", n ? "ok" : "warn");
     });
 
-    // Добавить ученика
     $("addStudentBtn").addEventListener("click", () => {
       const slots = CM.blocks.slotsFor(S.block);
       $("addScores").innerHTML = slots
@@ -671,15 +920,13 @@
           (sl) =>
             '<label class="field">Балл · Блок ' +
             sl.num +
-            " (" +
-            sl.role +
-            ')<input type="number" min="0" max="100" data-slot="' +
+            '<input type="number" min="0" max="100" inputmode="numeric" data-slot="' +
             sl.key +
             '" placeholder="—"></label>',
         )
         .join("");
       $("addCategory").innerHTML =
-        '<option value="auto">⚡ Автоматически по баллам</option>' +
+        '<option value="auto">⚡ Авто</option>' +
         Object.keys(CM.tpl.CATS)
           .map(
             (k) =>
@@ -697,7 +944,7 @@
     $("addSave").addEventListener("click", () => {
       const name = $("addName").value.trim();
       if (!name) {
-        toast("Впиши имя ученика.", "warn");
+        toast("Впиши имя.", "warn");
         return;
       }
       const s = {
@@ -715,6 +962,9 @@
         include: true,
         raw: { entry: null, prev: null, cur: null },
         hint: { entry: null, prev: null, cur: null },
+        pct: { entry: null, prev: null, cur: null },
+        cellsCur: null,
+        lessonTitle: "",
       };
       $("addScores")
         .querySelectorAll("input[data-slot]")
@@ -731,35 +981,34 @@
       $("addName").value = "";
       $("addVk").value = "";
       CM.ui.close();
-      toast("Ученик «" + name + "» добавлен", "ok");
+      toast("Добавлен: " + name, "ok");
     });
 
-    // Генерация и карточки
     $("dimToggle").addEventListener("change", (e) => {
       S.dim = e.target.checked;
+      CM.store.savePrefs();
     });
-    $("generateBtn").addEventListener("click", generate);
-    $("regenAllBtn").addEventListener("click", generate);
+    $("generateBtn").addEventListener("click", () => generate(false));
+    $("regenAllBtn").addEventListener("click", () => generate(false));
     $("copyAllBtn").addEventListener("click", async () => {
       const items = motivateItems();
       if (!items.length) {
-        toast("Нет сгенерированных сообщений.", "warn");
+        toast("Нет сообщений.", "warn");
         return;
       }
-      const ok = await CM.ui.copyText(
-        items.map((i) => "— " + i.name + " —\n" + i.text).join("\n\n"),
-      );
       toast(
-        ok
-          ? "Скопировано сообщений: " + items.length
-          : "Не удалось скопировать",
-        ok ? "ok" : "err",
+        (await CM.ui.copyText(
+          items.map((i) => "— " + i.name + " —\n" + i.text).join("\n\n"),
+        ))
+          ? "Скопировано: " + items.length
+          : "Ошибка копирования",
+        "ok",
       );
     });
     $("cardsGrid").addEventListener("input", (e) => {
       if (e.target.dataset.f === "text") {
-        const id = e.target.closest(".card").dataset.id;
-        S.generated[id] = e.target.value;
+        S.generated[e.target.closest(".card").dataset.id] = e.target.value;
+        if (CM.ui.isMobile()) CM.ui.fitTextarea(e.target);
         CM.store.persistBlock();
         CM.ui.refreshConsoles();
       }
@@ -770,6 +1019,7 @@
       const card = b.closest(".card");
       const s = S.students.find((x) => x.id === card.dataset.id);
       if (!s) return;
+      const ta = card.querySelector("textarea");
       const act = b.dataset.act;
       if (act === "copy") {
         const ok = await CM.ui.copyText(S.generated[s.id] || "");
@@ -777,26 +1027,23 @@
         setTimeout(() => {
           b.textContent = "📋 Копировать";
         }, 1600);
-      } else if (act === "regen") {
+      } else if (act === "regen" || act === "sex") {
+        if (act === "sex") {
+          s.sex =
+            (s.sex || CM.tpl.detectSex(s.name) || "m") === "f" ? "m" : "f";
+          b.textContent = s.sex === "f" ? "♀" : "♂";
+        }
         S.generated[s.id] = CM.tpl.render(
           CM.store.getTpl(S.block, s.cat),
           CM.tpl.ctxFor(s, { dim: S.dim }),
         );
-        card.querySelector("textarea").value = S.generated[s.id];
+        ta.value = S.generated[s.id];
+        if (CM.ui.isMobile()) CM.ui.fitTextarea(ta);
         CM.store.persistBlock();
         CM.ui.refreshConsoles();
-      } else if (act === "sex") {
-        s.sex = (s.sex || CM.tpl.detectSex(s.name) || "m") === "f" ? "m" : "f";
-        b.textContent = s.sex === "f" ? "♀" : "♂";
-        S.generated[s.id] = CM.tpl.render(
-          CM.store.getTpl(S.block, s.cat),
-          CM.tpl.ctxFor(s, { dim: S.dim }),
-        );
-        card.querySelector("textarea").value = S.generated[s.id];
-        CM.store.persistBlock();
       } else if (act === "send") {
         if (!CM.vk.ready()) {
-          toast("Сначала подключи ключ ВК.", "err");
+          toast("Подключи ключ ВК.", "err");
           return;
         }
         b.disabled = true;
@@ -809,8 +1056,9 @@
           );
           await CM.vk.sendOne(peer, S.generated[s.id], photo || "");
           b.textContent = "✓ Отправлено";
+          CM.ui.haptic(8);
           CM.ui.consoles.consoleMotivate.log(
-            "✓ " + s.name + " — отправлено вручную",
+            "✓ " + s.name + " — вручную",
             "ok",
           );
         } catch (err) {
@@ -828,41 +1076,12 @@
       }
     });
 
-    // Сброс блока
     $("resetBlockBtn").addEventListener("click", () => {
       CM.ui.confirm(
-        "Сбросить все данные блока " +
-          S.block +
-          "? Таблицы, ученики и сообщения будут очищены (можно вернуть сразу после удаления).",
+        "Сбросить весь блок " + S.block + ": таблицы, учеников, сообщения?",
         () => {
-          const backup = {
-            slots: S.slots,
-            students: S.students,
-            generated: S.generated,
-          };
-          S.slots = CM.store.emptySlots(S.block);
-          S.students = [];
-          S.generated = {};
-          CM.ui.renderSlots();
-          CM.ui.renderHead();
-          CM.ui.renderTable();
-          CM.ui.renderCards();
-          CM.store.persistBlock();
           CM.ui.close();
-          toast("Блок " + S.block + " очищен", "warn", {
-            label: "Вернуть",
-            fn: () => {
-              S.slots = backup.slots;
-              S.students = backup.students;
-              S.generated = backup.generated;
-              CM.parse.recalc();
-              CM.ui.renderSlots();
-              CM.ui.renderHead();
-              CM.ui.renderTable();
-              CM.ui.renderCards();
-              CM.store.persistBlock();
-            },
-          });
+          resetBlockData();
         },
       );
     });
@@ -874,7 +1093,7 @@
     });
     $("scaleCheck").addEventListener("input", CM.ui.updateScaleCheck);
     $("scaleSave").addEventListener("click", () => {
-      const arr = CM.state.scale.slice();
+      const arr = S.scale.slice();
       $("scaleTable")
         .querySelectorAll("input[data-p]")
         .forEach((inp) => {
@@ -882,7 +1101,7 @@
         });
       if (!CM.scale.valid(arr)) {
         toast(
-          "Шкала невалидна: нужно 33 значения 0–100, неубывающие, последний = 100.",
+          "Шкала невалидна: 33 значения 0–100, неубывающие, последний = 100.",
           "err",
         );
         return;
@@ -893,7 +1112,7 @@
       CM.ui.renderTable();
       CM.ui.renderGuideScale();
       CM.ui.close();
-      toast("Шкала применена — все баллы пересчитаны 📐", "ok");
+      toast("Шкала применена 📐", "ok");
     });
     $("scaleReset").addEventListener("click", () => {
       S.scale = CM.scale.default();
@@ -902,11 +1121,11 @@
       CM.parse.recalc();
       CM.ui.renderTable();
       CM.ui.renderGuideScale();
-      toast("Возвращена официальная шкала (ред. 2024–2025)", "ok");
+      toast("Официальная шкала " + (CM.scale.SCALE_YEAR || 2026), "ok");
     });
     $("scaleExport").addEventListener("click", () =>
       downloadJSON("scale-profile-math.json", {
-        description: "Шкала перевода, профильная математика ЕГЭ",
+        year: CM.scale.SCALE_YEAR || 2026,
         scale: S.scale,
       }),
     );
@@ -924,9 +1143,9 @@
         CM.parse.recalc();
         CM.ui.renderTable();
         CM.ui.renderGuideScale();
-        toast("Шкала загружена из файла", "ok");
+        toast("Шкала загружена", "ok");
       } catch (err) {
-        toast("Не удалось загрузить шкалу: " + err.message, "err");
+        toast("Импорт: " + err.message, "err");
       }
     });
 
@@ -937,9 +1156,10 @@
     });
     $("tplTabs").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-cat]");
-      if (!b) return;
-      CM.ui.setTplCat(b.dataset.cat);
-      CM.ui.renderTplModal();
+      if (b) {
+        CM.ui.setTplCat(b.dataset.cat);
+        CM.ui.renderTplModal();
+      }
     });
     $("tplTextarea").addEventListener("input", (e) => {
       CM.store.setTpl(S.block, CM.ui.getTplCat(), e.target.value);
@@ -948,7 +1168,7 @@
     $("tplReset").addEventListener("click", () => {
       CM.store.resetTpl(S.block);
       CM.ui.renderTplModal();
-      toast("Шаблоны блока " + S.block + " сброшены к эталону", "ok");
+      toast("Шаблоны к эталону", "ok");
     });
     $("tplExport").addEventListener("click", () => {
       const out = {};
@@ -974,11 +1194,11 @@
             n++;
           }
         });
-        if (!n) throw new Error("не найдены шаблоны категорий");
+        if (!n) throw new Error("шаблоны не найдены");
         CM.ui.renderTplModal();
-        toast("Загружено шаблонов: " + n + " (блок " + S.block + ")", "ok");
+        toast("Загружено: " + n, "ok");
       } catch (err) {
-        toast("Ошибка импорта: " + err.message, "err");
+        toast("Импорт: " + err.message, "err");
       }
     });
 
@@ -997,8 +1217,7 @@
       CM.ui.renderRzList();
     });
     $("rzList").addEventListener("change", (e) => {
-      const id = +e.target.dataset.id;
-      const r = S.rz.recipients.find((x) => x.id === id);
+      const r = S.rz.recipients.find((x) => x.id === +e.target.dataset.id);
       if (r) {
         r.include = e.target.checked;
         CM.ui.updateRzCount();
@@ -1052,8 +1271,12 @@
     });
     $("payPaste").addEventListener("paste", (e) => {
       e.preventDefault();
-      const text = (e.clipboardData || window.clipboardData).getData("text");
-      payFromRows(CM.parse.splitTable(text), "вставка Ctrl+V");
+      payFromRows(
+        CM.parse.splitTable(
+          (e.clipboardData || window.clipboardData).getData("text"),
+        ),
+        "вставка",
+      );
     });
     $("payClear").addEventListener("click", () => {
       S.pay.rows = [];
@@ -1065,7 +1288,7 @@
     $("payNamesBtn").addEventListener("click", async () => {
       const ids = S.pay.rows.filter((r) => r.vkId).map((r) => r.vkId);
       if (!ids.length) {
-        toast("Нет числовых VK ID — сначала запусти сверку.", "warn");
+        toast("Нет ID — запусти сверку.", "warn");
         return;
       }
       try {
@@ -1079,7 +1302,7 @@
           }
         });
         CM.ui.renderPayTable();
-        toast("Имена обновлены из ВК", "ok");
+        toast("Имена обновлены", "ok");
       } catch (e) {
         toast(e.message, "err");
       }
@@ -1095,6 +1318,15 @@
         CM.ui.renderPayTable();
       }
     });
+    $("payBulk").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-bulk]");
+      if (!b) return;
+      S.pay.rows.forEach((r) => {
+        if (CM.ui.payMatch(r, S.pay.filter))
+          r.include = b.dataset.bulk === "all" && !!r.vkId;
+      });
+      CM.ui.renderPayTable();
+    });
     $("payChkAll").addEventListener("change", (e) => {
       S.pay.rows.forEach((r) => {
         if (CM.ui.payMatch(r, S.pay.filter))
@@ -1102,40 +1334,35 @@
       });
       CM.ui.renderPayTable();
     });
-    $("payBody").addEventListener("change", (e) => {
-      const tr = e.target.closest("tr[data-id]");
-      if (!tr) return;
-      const r = S.pay.rows.find((x) => x.id === tr.dataset.id);
-      if (!r) return;
-      const f = e.target.dataset.f;
-      if (f === "include") r.include = e.target.checked;
-      else if (f === "name") r.name = e.target.value.trim() || r.name;
-      else if (f === "vk") {
-        r.vk = e.target.value.trim();
-        const p = CM.parse.parseVk(r.vk);
-        r.vkId = p.id;
-        r.screen = p.screen;
-        r.linked = false;
-        if (!r.vkId && !r.screen) r.include = false;
-      } else if (f === "status") r.status = e.target.value;
-      CM.ui.renderPayTable();
-    });
-    $("payBody").addEventListener("click", (e) => {
-      const b = e.target.closest("button[data-act=del]");
+    $("payBody").addEventListener("change", (e) => payChanged(e.target));
+    $("payCards").addEventListener("change", (e) => payChanged(e.target));
+    const payClick = (e) => {
+      const b = e.target.closest("button[data-act]");
       if (!b) return;
-      const id = b.closest("tr").dataset.id;
-      const idx = S.pay.rows.findIndex((x) => x.id === id);
-      if (idx < 0) return;
-      const removed = S.pay.rows.splice(idx, 1)[0];
-      CM.ui.renderPayTable();
-      toast("Строка «" + removed.name + "» удалена", "warn", {
-        label: "Вернуть",
-        fn: () => {
-          S.pay.rows.splice(idx, 0, removed);
+      const host = b.closest("[data-id]");
+      if (!host) return;
+      if (b.dataset.act === "del") {
+        const idx = S.pay.rows.findIndex((x) => x.id === host.dataset.id);
+        if (idx < 0) return;
+        const removed = S.pay.rows.splice(idx, 1)[0];
+        CM.ui.renderPayTable();
+        toast("«" + removed.name + "» удалена", "warn", {
+          label: "Вернуть",
+          fn: () => {
+            S.pay.rows.splice(idx, 0, removed);
+            CM.ui.renderPayTable();
+          },
+        });
+      } else if (b.dataset.act === "status") {
+        const r = S.pay.rows.find((x) => x.id === host.dataset.id);
+        if (r) {
+          r.status = b.dataset.val;
           CM.ui.renderPayTable();
-        },
-      });
-    });
+        }
+      }
+    };
+    $("payBody").addEventListener("click", payClick);
+    $("payCards").addEventListener("click", payClick);
     $("payText").addEventListener("input", (e) => {
       S.pay.text = e.target.value;
       CM.store.save("pay.text", S.pay.text);
@@ -1160,15 +1387,10 @@
     $("payBuildBtn").addEventListener("click", () => {
       CM.ui.renderPayPreview();
       const n = S.pay.rows.filter((r) => r.include && r.vkId).length;
-      toast(
-        n
-          ? "Предпросмотр собран: " + n + " получателей"
-          : "Нет выбранных строк с VK ID",
-        n ? "ok" : "warn",
-      );
+      toast(n ? "Предпросмотр: " + n : "Нет выбранных с ID", n ? "ok" : "warn");
     });
 
-    // Участники (модалка вызывается из красной зоны через подписчиков)
+    // Участники
     $("membersLoad").addEventListener("click", async () => {
       try {
         S.vk.members = await CM.vk.loadMembers();
@@ -1177,7 +1399,7 @@
         $("membersText").value = S.vk.members
           .map((m) => m.name + " id" + m.id)
           .join("\n");
-        toast("Участники загружены: " + S.vk.members.length, "ok");
+        toast("Участники: " + S.vk.members.length, "ok");
       } catch (e) {
         toast(e.message, "err");
       }
@@ -1201,12 +1423,11 @@
         S.vk.members = out;
         CM.store.save("members", out);
         $("membersCount").textContent = out.length;
-        toast("Сохранено участников: " + out.length, "ok");
         CM.ui.close();
-      } else toast("Не распознано ни одного ID.", "err");
+        toast("Сохранено: " + out.length, "ok");
+      } else toast("ID не распознаны.", "err");
     });
 
-    // Модалки: закрытие
     $("scrim").addEventListener("click", CM.ui.close);
     document
       .querySelectorAll("[data-close]")
@@ -1227,7 +1448,6 @@
     ta.focus();
     ta.selectionStart = ta.selectionEnd = start + tag.length;
   }
-
   function downloadJSON(name, data) {
     const blob = new Blob([JSON.stringify(data, null, 2)], {
       type: "application/json",
@@ -1238,24 +1458,22 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 3000);
   }
-
-  /* ---------- Появление секций и параллакс ---------- */
   function setupReveal() {
     const io = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((en) => {
+      (es) =>
+        es.forEach((en) => {
           if (en.isIntersecting) {
             en.target.classList.add("in");
             io.unobserve(en.target);
           }
-        });
-      },
+        }),
       { threshold: 0.08 },
     );
     document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
   }
   function setupParallax() {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (window.matchMedia("(hover: none)").matches || CM.ui.isMobile()) return;
     const glyphs = [...document.querySelectorAll(".glyphs span")];
     let ticking = false;
     window.addEventListener(

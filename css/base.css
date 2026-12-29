@@ -5,6 +5,7 @@
 }
 html {
   scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
 }
 body {
   background: var(--ink-950);
@@ -14,11 +15,23 @@ body {
   line-height: 1.55;
   min-height: 100vh;
   overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+body.modal-open {
+  overflow: hidden;
 }
 ::selection {
   background: rgba(62, 123, 250, 0.45);
 }
-/* Скроллбары в палитре проекта */
+button,
+label,
+summary,
+a,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--blue) var(--ink-900);
@@ -37,6 +50,15 @@ body {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: linear-gradient(180deg, var(--blue-2), var(--cyan));
+}
+.log,
+.rz-list,
+.table-wrap,
+.modal,
+.block-strip,
+.chips,
+.tpl-tabs {
+  overscroll-behavior: contain;
 }
 /* Фоновые слои */
 .bg-grid {
@@ -276,6 +298,12 @@ input[type="range"]:focus {
 .btn.ghost {
   background: transparent;
 }
+.btn.mini {
+  padding: 6px 11px;
+  font-size: 12px;
+  border-radius: 9px;
+  min-height: 0;
+}
 .btn.danger {
   background: var(--grad-danger);
   color: #fff;
@@ -478,8 +506,32 @@ input[type="range"]:focus {
   border: 1px solid rgba(255, 77, 94, 0.5);
   color: #ffc2c8;
 }
+.banner.demo {
+  background: linear-gradient(
+    90deg,
+    rgba(124, 92, 255, 0.18),
+    rgba(244, 93, 158, 0.08)
+  );
+  border: 1px solid rgba(124, 92, 255, 0.5);
+  color: #d9cfff;
+  margin: 0 0 16px;
+}
 .banner .btn {
   margin-left: auto;
+}
+.flash {
+  animation: flash 1.3s ease;
+}
+@keyframes flash {
+  0%,
+  100% {
+    box-shadow: var(--shadow);
+  }
+  30% {
+    box-shadow:
+      0 0 0 3px rgba(34, 211, 238, 0.55),
+      0 8px 30px rgba(34, 211, 238, 0.35);
+  }
 }
 /* Модалки */
 .scrim {
@@ -587,7 +639,6 @@ input[type="range"]:focus {
     transform: translateY(10px);
   }
 }
-/* Появление секций */
 .reveal {
   opacity: 0;
   transform: translateY(18px);
