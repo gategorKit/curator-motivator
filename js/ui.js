@@ -290,16 +290,19 @@
   function slotNote(slot) {
     if (slot.lk) {
       if (slot.lessonIdx < 0)
-        return "Выбери урок-пробник, чтобы использовать этот слот.";
+        return "⚠ Урок не выбран. Пробников в таблице нет — выбери любой урок вручную.";
       const l = slot.lk.lessons[slot.lessonIdx];
+      const withPct = slot.list.filter((x) => x.raw != null).length;
       return (
         "Урок: " +
         (l ? l.title : "—") +
+        ". Результат есть у " +
+        withPct +
+        " из " +
+        slot.list.length +
         ". % → первичные (макс. " +
         (slot.maxPrim || 32) +
-        ") → тестовые по шкале. " +
-        slot.list.length +
-        " учеников."
+        ") → тестовые."
       );
     }
     const mode = slot.secondary

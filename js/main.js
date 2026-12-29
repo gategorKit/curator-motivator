@@ -75,24 +75,34 @@
       CM.ui.renderSlots();
       CM.store.persistBlock();
       const l =
-        slot.lessonIdx >= 0
-          ? payload.lk.lessons[slot.lessonIdx].title
-          : "не выбран";
+        slot.lessonIdx >= 0 ? payload.lk.lessons[slot.lessonIdx].title : null;
       toast(
-        "ЛК-импорт (" +
+        "ЛК (" +
           payload.lk.source +
           "): " +
           payload.lk.students.length +
-          " учеников. Урок: " +
-          l,
+          " учеников, " +
+          payload.lk.lessons.length +
+          " уроков" +
+          (l ? ". Урок: " + l : ""),
         "ok",
       );
-      if (payload.lk.mismatch > 0 || payload.lk.source === "raw") {
+      if (slot.lessonIdx < 0)
         toast(
-          "Сырой текст может съехать по столбцам. Надёжнее: Ctrl+V с HTML или 🧩 команда для ЛК.",
+          "Пробник не найден автоматически — выбери урок в выпадающем списке слота.",
           "warn",
         );
-      }
+      if (payload.lk.mismatch > 0)
+        toast(
+          payload.lk.mismatch +
+            " строк выровнены с допущением. Надёжнее — 🧩 команда (она сама скроллит ЛК).",
+          "warn",
+        );
+      else if (payload.lk.source === "raw")
+        toast(
+          "Сырой текст разобран. Если цифры выглядят странно — используй 🧩 команду.",
+          "warn",
+        );
     } else {
       const rows = payload.rows;
       if (!rows || rows.length < 2) {
@@ -103,7 +113,7 @@
       const start = det.headerRow >= 0 ? det.headerRow + 1 : 0;
       if (CM.parse.dateNameRatio(rows, det.nameIdx, start) > 0.3) {
         toast(
-          "Похоже, таблица порвалась на строки (имена = даты). Используй 🧩 команду для ЛК или Ctrl+V прямо с сайта.",
+          "Таблица порвалась на строки (имена = даты). Используй 🧩 команду или Ctrl+V прямо с сайта ЛК.",
           "err",
         );
         return;
@@ -156,11 +166,19 @@
   /* ---------- Анализ / генерация ---------- */
   function analyze() {
     const cur = S.slots.cur;
-    if (!cur || !cur.list.length) {
-      toast("Сначала загрузи текущий блок и выбери урок.", "warn");
+    if (!cur || (!cur.lk && !cur.rows)) {
+      toast("Сначала загрузи текущий блок.", "warn");
+      return;
+    }
+    if (cur.lk && cur.lessonIdx < 0) {
+      toast("В текущем слоте выбери урок-пробник в выпадающем списке.", "warn");
       return;
     }
     Object.keys(S.slots).forEach((k) => CM.parse.extract(S.slots[k]));
+    if (!cur.list.length) {
+      toast("В выбранном уроке нет результатов. Проверь выбор урока.", "warn");
+      return;
+    }
     S.students = CM.parse.merge(S.slots, S.block, S.students);
     CM.parse.recalc();
     CM.ui.renderTable();
@@ -179,7 +197,6 @@
     CM.ui.haptic(8);
     $("tableSection").scrollIntoView({ behavior: "smooth", block: "start" });
   }
-
   function generate(silent) {
     const targets = S.students.filter((s) => s.include);
     if (!targets.length) {
