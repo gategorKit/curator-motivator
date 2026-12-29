@@ -43,6 +43,7 @@ test('TSV: reads percent even when homework is on review', () => {
     ['Тестовый ученик', '123456', '', '80%', '90%', 'на проверке 0% 14.12.2026 / 23:59'],
   ]);
   assert.equal(result.students[0].cells[0].pct, 0);
+  assert.equal(result.students[0].cells[0].status, 'на проверке');
 });
 
 test('generic table: chooses probe column over aggregate result', () => {
@@ -164,6 +165,217 @@ test('mobile export shows a user-activated copy panel instead of relying on cons
   const card = panel.children[0];
   const actions = card.children[3];
   const copyButton = actions.children[0];
+  const fileLink = actions.children[1];
+  assert.equal(fileLink.tagName, 'a');
+  assert.equal(fileLink.target, '_blank');
+  assert.match(fileLink.href, /^blob:/);
   await copyButton.listeners.click();
   assert.match(copied, /Пробник 4/);
+});
+
+
+test('combined block table maps B1/B3/B4 by target slot and detects VK IDs', () => {
+  const context = {
+    window: { CM: {
+      scale: { MAX_PRIM: 32, parseCell: v => {
+        const m = String(v ?? '').match(/\d+/);
+        return m ? { v: Number(m[0]) } : null;
+      } },
+      blocks: { slotsFor: () => [
+        { key: 'entry', num: 1 }, { key: 'prev', num: 3 }, { key: 'cur', num: 4 },
+      ] },
+    } }, console,
+  };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/parse.js'), 'utf8'), context);
+  const rows = [
+    ['Ученик', 'VK ID / ссылка', 'Б1 · Входной', 'Б3 · Прошлый', 'Б4 · Текущий'],
+    ['Алё К', 'https://vk.com/id701462252', '6', '52', '70'],
+  ];
+  const parse = context.window.CM.parse;
+  const entry = parse.detectColumns(rows, 'entry', 4);
+  const prev = parse.detectColumns(rows, 'prev', 4);
+  const cur = parse.detectColumns(rows, 'cur', 4);
+  assert.equal(entry.scoreIdx, 2);
+  assert.equal(prev.scoreIdx, 3);
+  assert.equal(cur.scoreIdx, 4);
+  assert.equal(cur.vkIdx, 1);
+  assert.equal(cur.secondaryHint, true);
+});
+
+test('first-name fallback keeps first token for names absent from dictionary', () => {
+  const context = { window: { CM: {
+    state: { block: 4, gender: 'f' },
+    blocks: { meta: () => ({ topic: 'тест', month: 'Декабрь' }), slotsFor: () => [] },
+  } } };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/templates.js'), 'utf8'), context);
+  const tpl = context.window.CM.tpl;
+  assert.equal(tpl.firstName('Федя Дост'), 'Федя');
+  assert.equal(tpl.firstName('Дост Федя'), 'Федя');
+  const ctx = tpl.ctxFor({ name: 'Ученик', vkFirstName: 'Федя', sex: 'm', delta: null, pct: {}, curTest: 70, curPrim: 12, prevTest: null, entryTest: null, debts: 0 }, { dim: false });
+  assert.equal(ctx.vars['имя'], 'Федя');
+});
+
+test('mobile layout puts VK connection before the work content and sending console before message cards', () => {
+  const css = fs.readFileSync(path.join(root, 'css/mobile.css'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.match(css, /\.rail\s*\{\s*order:\s*0/s);
+  assert.match(css, /\.content\s*\{\s*order:\s*1/s);
+  const section = html.slice(html.indexOf('id="cardsSection"'));
+  assert.ok(section.indexOf('id="consoleMotivate"') < section.indexOf('id="cardsGrid"'));
+});
+
+
+test('raw journal copy keeps cells after standalone homework statuses', () => {
+  const { lk } = loadLK();
+  const raw = [
+    'Урок №1', 'Урок №2', 'Пробник 4',
+    'Алё К', 'VK ID: 701462252', '+7 900 000 00 00', '83%', '75%',
+    'сдано', '100%', '11.12.2026 / 23:59',
+    'не сдано', '12.12.2026 / 23:59',
+    'на проверке', '72%', '14.12.2026 / 23:59',
+  ].join('\n');
+  const result = lk.detect(raw, null, []);
+  assert.ok(result);
+  assert.equal(result.students.length, 1);
+  assert.equal(result.students[0].cells.length, 3);
+  assert.equal(result.students[0].cells[0].pct, 100);
+  assert.equal(result.students[0].cells[1].pct, null);
+  assert.equal(result.students[0].cells[2].pct, 72);
+  assert.equal(result.mismatch, 0);
+});
+
+test('VK-linked block columns merge the same student even if names differ', () => {
+  const context = { window: { CM: {
+    scale: {
+      MAX_PRIM: 32,
+      parseCell: v => { const m = String(v ?? '').match(/\d+/); return m ? { v: Number(m[0]), hint: null } : null; },
+      detectSecondary: list => list.some(x => x.raw > 32),
+    },
+    blocks: { slotsFor: () => [{ key: 'entry', num: 1 }, { key: 'prev', num: 3 }, { key: 'cur', num: 4 }] },
+    lk: { cleanName: x => String(x || '').trim(), isDateName: () => false },
+    tpl: { detectSex: () => 'm' },
+    store: { nextId: () => 's1' },
+  } }, console };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/parse.js'), 'utf8'), context);
+  const parse = context.window.CM.parse;
+  const rows = [
+    ['Ученик', 'VK ID / ссылка', 'Б1 · Входной', 'Б3 · Прошлый', 'Б4 · Текущий'],
+    ['Ученик', '701462252', '6', '52', '70'],
+    ['Ученик', '123456789', '10', '33', '45'],
+  ];
+  const slots = {};
+  for (const key of ['entry', 'prev', 'cur']) {
+    const det = parse.detectColumns(rows, key, 4);
+    slots[key] = {
+      rows, hasHeader: true, headerRow: 0, nameIdx: det.nameIdx, scoreIdx: det.scoreIdx,
+      vkIdx: det.vkIdx, secondaryHint: det.secondaryHint, mode: 'auto',
+    };
+    parse.extract(slots[key]);
+  }
+  const students = parse.merge(slots, 4, []);
+  assert.equal(students.length, 2);
+  const first = students.find(s => s.vkId === 701462252);
+  assert.ok(first);
+  assert.equal(first.raw.entry, 6);
+  assert.equal(first.raw.prev, 52);
+  assert.equal(first.raw.cur, 70);
+  assert.equal(slots.entry.secondary, true);
+});
+
+
+test('small values in block-labelled columns stay test scores in auto mode', () => {
+  const context = { window: { CM: { state: { scale: [] } } } };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/scale.js'), 'utf8'), context);
+  context.window.CM.state.scale = context.window.CM.scale.default();
+  const converted = context.window.CM.scale.convert(6, null, true);
+  assert.equal(converted.test, 6);
+});
+
+
+test('student present in current slot without a score is not marked as lost', () => {
+  const context = { window: { CM: {
+    scale: { detectSecondary: () => true },
+    blocks: { slotsFor: () => [{ key: 'entry' }, { key: 'prev' }, { key: 'cur' }] },
+    tpl: { detectSex: () => 'm' },
+    store: { nextId: (() => { let n = 0; return () => 's' + (++n); })() },
+  } }, console };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/parse.js'), 'utf8'), context);
+  const parse = context.window.CM.parse;
+  const slots = {
+    entry: { list: [{ name: 'Ученик А', vk: '111111', raw: 6 }] },
+    prev: { list: [{ name: 'Ученик А', vk: '111111', raw: 52 }, { name: 'Ученик Б', vk: '222222', raw: 40 }] },
+    cur: { list: [{ name: 'Ученик А', vk: '111111', raw: null }] },
+  };
+  const students = parse.merge(slots, 4, []);
+  const presentWithoutScore = students.find(s => s.vkId === 111111);
+  const absentFromCurrent = students.find(s => s.vkId === 222222);
+  assert.equal(presentWithoutScore.present.cur, true);
+  assert.equal(presentWithoutScore.lost, false);
+  assert.equal(absentFromCurrent.present.cur, false);
+  assert.equal(absentFromCurrent.lost, true);
+});
+
+test('legacy saved tables are remapped once on load after VK-column support is added', () => {
+  const saved = {
+    slots: {
+      entry: { rows: [['Ученик', 'VK ID', 'Б1 · Входной'], ['Ученик', '111111', '6']] },
+    prev: { rows: null },
+    cur: { rows: null },
+  },
+  students: [],
+  generated: {},
+  };
+  const context = {
+    window: { CM: {
+      blocks: { defaultBlock: () => 4, slotsFor: () => [{ key: 'entry' }, { key: 'prev' }, { key: 'cur' }] },
+      scale: { valid: () => false, default: () => [] },
+      parse: {
+        detectColumns: () => ({ headerRow: 0, nameIdx: 0, scoreIdx: 2, vkIdx: 1, secondaryHint: true }),
+        extract: slot => { slot.list = [{ name: 'Ученик', vk: '111111', raw: 6 }]; },
+      },
+    } },
+    localStorage: { getItem: key => key === 'cm.v5.data.4' ? JSON.stringify(saved) : null, setItem() {}, removeItem() {} },
+  };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/store.js'), 'utf8'), context);
+  context.window.CM.store.loadBlock(4);
+  const migrated = context.window.CM.state.slots.entry;
+  assert.equal(migrated.vkIdx, 1);
+  assert.equal(migrated.scoreIdx, 2);
+  assert.equal(migrated.secondaryHint, true);
+  assert.equal(migrated.list.length, 1);
+});
+
+test('regression: Алё К block results 6/52/70 remain 6/52/70 test scores', () => {
+  const context = { window: { CM: {} }, console, Date, Map, Number, String };
+  vm.createContext(context);
+  for (const file of ['js/blocks.js']) vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), context);
+  context.window.CM.state = { scale: [], strong: 70, weak: 50, students: [] };
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/scale.js'), 'utf8'), context);
+  context.window.CM.state.scale = context.window.CM.scale.default();
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/templates.js'), 'utf8'), context);
+  context.window.CM.store = { nextId: () => 'student-1' };
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/lk.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/parse.js'), 'utf8'), context);
+  const parse = context.window.CM.parse;
+  const rows = [
+    ['Ученик', 'VK ID / ссылка', 'Б1 · Входной', 'Б3 · Прошлый', 'Б4 · Текущий'],
+    ['Алё К', '701462252', '6', '52', '70'],
+  ];
+  const slots = {};
+  for (const key of ['entry', 'prev', 'cur']) {
+    const det = parse.detectColumns(rows, key, 4);
+    slots[key] = { rows, hasHeader: true, headerRow: 0, nameIdx: det.nameIdx, scoreIdx: det.scoreIdx, vkIdx: det.vkIdx, secondaryHint: det.secondaryHint, mode: 'auto' };
+    parse.extract(slots[key]);
+  }
+  context.window.CM.state.slots = slots;
+  context.window.CM.state.students = parse.merge(slots, 4, []);
+  parse.recalc();
+  const student = context.window.CM.state.students[0];
+  assert.deepEqual([student.entryTest, student.prevTest, student.curTest], [6, 52, 70]);
 });

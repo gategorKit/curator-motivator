@@ -78,6 +78,8 @@
       hasHeader: false,
       nameIdx: 0,
       scoreIdx: 1,
+      vkIdx: -1,
+      secondaryHint: false,
       mode: "auto",
       secondary: false,
       list: [],
@@ -114,7 +116,25 @@
     const S = CM.state;
     if (d && d.slots) {
       S.slots = d.slots;
-      Object.keys(S.slots).forEach((k) => migrateSlot(S.slots[k]));
+      Object.keys(S.slots).forEach((k) => {
+        const slot = S.slots[k];
+        const needsColumnMigration = !Object.prototype.hasOwnProperty.call(slot, "vkIdx");
+        migrateSlot(slot);
+        // Старые сохранённые таблицы были импортированы без VK-сопоставления
+        // и распознавания Б1/Б3/Б4. Переразбираем их один раз при обновлении.
+        if (needsColumnMigration && slot.rows && CM.parse) {
+          const detected = CM.parse.detectColumns(slot.rows, k, block);
+          if (detected.headerRow >= 0) {
+            slot.headerRow = detected.headerRow;
+            slot.hasHeader = true;
+            slot.nameIdx = detected.nameIdx;
+            slot.scoreIdx = detected.scoreIdx;
+            slot.vkIdx = detected.vkIdx;
+            slot.secondaryHint = detected.secondaryHint;
+            CM.parse.extract(slot);
+          }
+        }
+      });
       S.students = d.students || [];
       S.generated = d.generated || {};
       S.students.forEach((s) => {

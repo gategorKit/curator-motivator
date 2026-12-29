@@ -40,11 +40,13 @@
 
   function parseCellText(s) {
     s = String(s == null ? "" : s).replace(/\s+/g, " ").trim();
-    if (!s || s === "-/-") return { pct: null, deadline: null };
+    if (!s || s === "-/-") return { pct: null, deadline: null, status: '' };
     const p = s.match(PCT_RE);
+    const status = (s.match(/^(сдано(?:\s+после\s+дедлайна)?|не\s+сдано|на\s+проверке|к\s+выполнению|не\s+указан)/i) || [])[1] || '';
     return {
       pct: p ? parseFloat(p[1].replace(",", ".")) : null,
       deadline: parseDeadline(s),
+      status,
     };
   }
 
@@ -164,17 +166,7 @@
     for (let i = 0; i < anchors[0].i; i++) {
       const header = parseJournalHeader(lines[i], lessons.length);
       if (!header) continue;
-      let title = lines[i].trim();
-      const nxt = (lines[i + 1] || "").trim();
-      if (
-        nxt &&
-        !JOURNAL_HEADER_RE.test(nxt) &&
-        !VK_LINE.test(nxt) &&
-        !BARE_PCT.test(nxt) &&
-        !DATE_RE.test(nxt) &&
-        !/^(Бронза|Серебро|Золото|Высшая|Не указан)/i.test(nxt)
-      ) title += " " + nxt;
-      header.title = title.replace(/\s+/g, " ").trim();
+      header.title = lines[i].trim().replace(/\s+/g, " ");
       lessons.push(header);
     }
 
@@ -202,31 +194,32 @@
         } else break;
       }
 
-      // В текстовом копировании дата и процент могут идти в любом порядке.
-      // Собираем их в одну ячейку, не создавая лишнюю ячейку из даты.
+      // В обычном текстовом копировании статусы («сдано», «не сдано»,
+      // «на проверке») идут отдельными строками и раньше обрывали разбор
+      // уже на первой ячейке. Теперь статус, процент и дедлайн собираются
+      // в одну логическую ячейку независимо от порядка строк.
       const cells = [];
       let pending = null;
-      const flush = () => { if (pending) cells.push(pending); pending = null; };
+      const flush = () => { if (pending) cells.push({ pct: pending.pct, deadline: pending.deadline, status: pending.status || '' }); pending = null; };
+      const statusRe = /^(?:сдано(?:\s+после\s+дедлайна)?|не\s+сдано|на\s+проверке|к\s+выполнению|не\s+указан)(?:\s|$)/i;
       while (j < end) {
         const t = lines[j].trim();
         if (!t) { j++; continue; }
-        if (BARE_PCT.test(t)) {
-          if (pending && pending.pct != null) flush();
-          if (!pending) pending = { pct: null, deadline: null };
-          pending.pct = parseFloat(t.replace(',', '.'));
-          j++;
-          continue;
-        }
-        if (DATE_RE.test(t)) {
-          if (pending && pending.deadline != null) flush();
-          if (!pending) pending = { pct: null, deadline: null };
-          pending.deadline = parseDeadline(t);
-          j++;
-          continue;
-        }
-        if (t === "-/-") {
+        if (/^(?:-\/-|[—–-])$/.test(t)) {
           flush();
-          cells.push({ pct: null, deadline: null });
+          cells.push({ pct: null, deadline: null, status: '' });
+          j++;
+          continue;
+        }
+        const isStatus = statusRe.test(t);
+        const pctMatch = t.match(PCT_RE);
+        const deadline = parseDeadline(t);
+        if (isStatus || pctMatch || deadline) {
+          if (pending && ((isStatus && pending.status) || (pctMatch && pending.pct != null) || (deadline && pending.deadline != null))) flush();
+          if (!pending) pending = { pct: null, deadline: null, status: '' };
+          if (isStatus) pending.status = t;
+          if (pctMatch) pending.pct = parseFloat(pctMatch[1].replace(',', '.'));
+          if (deadline) pending.deadline = deadline;
           j++;
           continue;
         }
@@ -254,7 +247,7 @@
     let bad = 0;
     students.forEach((s) => {
       if (s.cells.length !== L) bad++;
-      while (s.cells.length < L) s.cells.push({ pct: null, deadline: null });
+      while (s.cells.length < L) s.cells.push({ pct: null, deadline: null, status: '' });
       if (s.cells.length > L) s.cells.length = L;
     });
     return bad;
@@ -480,11 +473,18 @@
           status.textContent = "Автокопирование запрещено браузером. Текст выделен: удерживай его и выбери «Копировать».";
         }
       });
-      const fileButton = makeButton("⬇ Скачать TSV", false);
-      fileButton.addEventListener("click", saveFile);
+      const fileButton = document.createElement("a");
+      fileButton.textContent = "⬇ Открыть / сохранить TSV";
+      fileButton.href = URL.createObjectURL(new Blob(["\uFEFF" + tsv], { type: "text/tab-separated-values;charset=utf-8" }));
+      fileButton.target = "_blank";
+      fileButton.rel = "noopener";
+      fileButton.download = `journal_stream${streamId}_M${mod.order_id}.tsv`;
+      setTimeout(() => URL.revokeObjectURL(fileButton.href), 60000);
+      fileButton.style.cssText = "display:flex;align-items:center;justify-content:center;min-height:46px;grid-column:1 / -1;border:1px solid #40527d;border-radius:11px;padding:10px;background:#17244a;color:#fff;text-decoration:none;font:700 14px system-ui;";
       const closeButton = makeButton("Закрыть", false);
       closeButton.addEventListener("click", () => panel.remove());
       actions.append(copyButton, fileButton, closeButton);
+      status.textContent = "Скопируй таблицу или открой TSV отдельной вкладкой. На iPhone файл можно сохранить через меню «Поделиться».";
       card.append(title, status, area, actions);
       panel.append(card);
       document.body.append(panel);

@@ -213,6 +213,7 @@
     "олег",
     "станислав",
     "леонид",
+    "федя",
     "арсен",
     "савелий",
     "глеб",
@@ -229,7 +230,7 @@
       const k = p.toLowerCase().replace(/ё/g, "е");
       if (FEMALE.has(k) || MALE.has(k)) return p;
     }
-    return parts.length > 1 ? parts[1] : parts[0] || "";
+    return parts[0] || "";
   }
   function detectSex(name) {
     const tokens = String(name || "")
@@ -265,8 +266,9 @@
     const slots = CM.blocks.slotsFor(S.block);
     const prevSlot = slots.find((x) => x.key === "prev");
     const prevNum = prevSlot ? prevSlot.num : S.block > 1 ? S.block - 1 : null;
+    const sourceName = s.vkFirstName || s.name;
     const name =
-      opts && opts.dim ? diminutive(s.name) : firstName(s.name) || s.name;
+      opts && opts.dim ? diminutive(sourceName) : firstName(sourceName) || sourceName;
     const d = s.delta;
     const pct = s.pct ? s.pct.cur : null;
     return {
@@ -274,7 +276,7 @@
       sex: s.sex || detectSex(s.name) || "m",
       vars: {
         имя: name,
-        имя_ласк: diminutive(s.name),
+        имя_ласк: diminutive(sourceName),
         балл: s.curTest != null ? s.curTest : "—",
         балл_перв: s.curPrim != null ? s.curPrim : "—",
         процент: pct != null ? pct + "%" : "—",

@@ -111,7 +111,7 @@
         toast("В таблице слишком мало строк.", "err");
         return;
       }
-      const det = CM.parse.detectColumns(rows);
+      const det = CM.parse.detectColumns(rows, key, S.block);
       const start = det.headerRow >= 0 ? det.headerRow + 1 : 0;
       if (CM.parse.dateNameRatio(rows, det.nameIdx, start) > 0.3) {
         toast(
@@ -126,6 +126,8 @@
       slot.hasHeader = det.headerRow >= 0;
       slot.nameIdx = det.nameIdx;
       slot.scoreIdx = det.scoreIdx;
+      slot.vkIdx = det.vkIdx;
+      slot.secondaryHint = det.secondaryHint;
       CM.parse.extract(slot);
       CM.ui.renderSlots();
       CM.store.persistBlock();
@@ -186,6 +188,9 @@
     CM.ui.renderTable();
     CM.ui.renderCards();
     CM.store.persistBlock();
+    if (S.token && S.students.some(s => s.vkId && !s.nameManual && !s.vkFirstName)) {
+      vkNames(true);
+    }
     const lost = S.students.filter((s) => s.cat === "lost").length;
     const nw = S.students.filter((s) => s.isNew).length;
     toast(
@@ -354,7 +359,11 @@
     if (!s) return;
     const f = el.dataset.f;
     if (f === "include") s.include = el.checked;
-    else if (f === "name") s.name = el.value.trim() || s.name;
+    else if (f === "name") {
+      s.name = el.value.trim() || s.name;
+      s.nameManual = true;
+      s.vkFirstName = ""; // ручное имя приоритетнее данных VK
+    }
     else if (f === "vk") {
       s.vk = el.value.trim();
       s.vkId = CM.parse.parseVk(s.vk).id;
@@ -366,9 +375,13 @@
       const key = el.dataset.slot;
       const parsed = CM.scale.parseCell(el.value);
       s.raw[key] = parsed ? parsed.v : null;
+      if (!s.present) s.present = { entry: false, prev: false, cur: false };
+      s.present[key] = !!parsed || !!s.present[key];
       s.hint[key] = parsed ? parsed.hint : null;
       if (s.pct) s.pct[key] = null; // ручная правка — уже баллы, не проценты
-      s.lost = s.raw.cur == null && (s.raw.entry != null || s.raw.prev != null);
+      if (s.status) s.status[key] = ''; // сбрасываем старый статус ЛК при ручной правке
+      const curLoaded = !!(S.slots.cur && S.slots.cur.list && S.slots.cur.list.length);
+      s.lost = curLoaded && !s.present.cur && (s.present.entry || s.present.prev);
     }
     CM.parse.recalc();
     CM.ui.refreshRow(host, s);
@@ -599,7 +612,7 @@
   }
 
   /* ---------- Имена из ВК ---------- */
-  async function vkNames() {
+  async function vkNames(silent = false) {
     for (const s of S.students) {
       const p = CM.parse.parseVk(s.vk);
       if (p.id) s.vkId = p.id;
@@ -611,7 +624,7 @@
     }
     const ids = S.students.filter((s) => s.vkId).map((s) => s.vkId);
     if (!ids.length) {
-      toast("Нет VK ID.", "warn");
+      if (!silent) toast("Нет VK ID.", "warn");
       return;
     }
     try {
@@ -621,17 +634,23 @@
       S.students.forEach((s) => {
         const u = s.vkId && byId.get(s.vkId);
         if (u) {
-          s.name = u.first_name + " " + u.last_name;
+          const placeholder = !String(s.name || '').trim() || /^(?:ученик(?:\s*№?\s*\d+)?|id\d+)$/i.test(String(s.name || '').trim());
+          if (!s.nameManual) s.vkFirstName = u.first_name || s.vkFirstName || '';
+          if (placeholder && !s.nameManual && u.first_name) {
+            s.name = [u.first_name, u.last_name].filter(Boolean).join(' ');
+            if (S.generated[s.id]) S.generated[s.id] = CM.tpl.render(CM.store.getTpl(S.block, s.cat), CM.tpl.ctxFor(s, { dim: S.dim }));
+            n++;
+          }
           if (u.sex) s.sex = u.sex === 1 ? "f" : "m";
-          n++;
         }
       });
       CM.parse.recalc();
       CM.ui.renderTable();
+      CM.ui.renderCards();
       CM.store.persistBlock();
-      toast("Имена из ВК: " + n, "ok");
+      if (!silent) toast("Имена из ВК обновлены. Заглушек заменено: " + n, "ok");
     } catch (e) {
-      toast(e.message, "err");
+      toast(silent ? "Не удалось получить имена из ВК: " + e.message : e.message, silent ? "warn" : "err");
     }
   }
 
@@ -908,7 +927,7 @@
     $("studentBody").addEventListener("click", studentClick);
     $("studentCards").addEventListener("click", studentClick);
 
-    $("vkNamesBtn").addEventListener("click", vkNames);
+    $("vkNamesBtn").addEventListener("click", () => vkNames(false));
     $("newbieAutoBtn").addEventListener("click", () => {
       if (S.block === 1) {
         toast("В блоке 1 все новые — галочка 🆕 вручную.", "warn");
@@ -991,7 +1010,8 @@
           const v = parseFloat(inp.value);
           if (Number.isFinite(v)) s.raw[inp.dataset.slot] = v;
         });
-      s.lost = s.raw.cur == null && (s.raw.entry != null || s.raw.prev != null);
+      const curLoaded = !!(S.slots.cur && S.slots.cur.list && S.slots.cur.list.length);
+      s.lost = curLoaded && !s.present.cur && (s.present.entry || s.present.prev);
       if (s.lost) s.include = false;
       S.students.push(s);
       CM.parse.recalc();

@@ -228,17 +228,14 @@
   .block-strip button:active {
     transform: scale(0.96);
   }
-  /* Порядок: сначала рабочий процесс, настройки ниже */
+  /* Сначала подключение VK, затем рабочий процесс. */
   .layout {
     display: flex;
     flex-direction: column;
     gap: 14px;
   }
-  .content {
-    order: 1;
-  }
   .rail {
-    order: 2;
+    order: 0;
     position: static;
     display: flex;
     flex-direction: column;
@@ -246,6 +243,9 @@
   }
   .rail .panel {
     flex: none;
+  }
+  .content {
+    order: 1;
   }
   .panel {
     padding: 15px;

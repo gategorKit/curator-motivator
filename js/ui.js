@@ -253,7 +253,7 @@
         '<label>Балл<select data-role="mapScore">' +
         opts +
         "</select></label>" +
-        '<label>Шкала столбца<select data-role="mode"><option value="auto">Авто (>32 → тестовые)</option><option value="prim">Первичные (0–32)</option><option value="test">Тестовые (0–100)</option></select></label>' +
+        '<label>Шкала столбца<select data-role="mode"><option value="auto">Авто (по заголовку и значениям)</option><option value="prim">Первичные (0–32)</option><option value="test">Тестовые (0–100)</option></select></label>' +
         '</div><div class="slot-note" data-role="note">' +
         (loaded ? esc(slotNote(slot)) : "") +
         "</div>";
@@ -424,8 +424,14 @@
   function convSpan(s, key) {
     const test = s[key + "Test"],
       prim = s[key + "Prim"];
-    if (test == null)
-      return '<span class="conv" style="color:var(--text-3)">—</span>';
+    if (test == null) {
+      const status = s.status && s.status[key];
+      const label = /не\s+сдано/i.test(status || '') ? 'не сдано'
+        : /на\s+проверке/i.test(status || '') ? 'проверка'
+        : /к\s+выполнению/i.test(status || '') ? 'не начато' : '—';
+      const title = status ? 'Статус в ЛК: ' + status : 'Балла нет';
+      return '<span class="conv" title="' + esc(title) + '" style="color:var(--text-3)">' + label + '</span>';
+    }
     const slot = CM.state.slots[key];
     const pct = s.pct ? s.pct[key] : null;
     let title;
