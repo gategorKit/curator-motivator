@@ -290,7 +290,9 @@
   function slotNote(slot) {
     if (slot.lk) {
       if (slot.lessonIdx < 0)
-        return "⚠ Урок не выбран. Пробников в таблице нет — выбери любой урок вручную.";
+        return slot.lk.source === "raw" && slot.lk.mismatch > 0
+          ? "⚠ Текстовая копия потеряла границы колонок. Импортируй данные командой из ЛК."
+          : "⚠ Урок не выбран. Пробник не распознан — проверь заголовки или выбери урок вручную.";
       const l = slot.lk.lessons[slot.lessonIdx];
       const withPct = slot.list.filter((x) => x.raw != null).length;
       return (

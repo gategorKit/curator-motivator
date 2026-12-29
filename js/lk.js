@@ -15,7 +15,22 @@
   const PHONE_ANY = /\+?7[\d\s()\-]{9,}/g;
   const PHONE_TAIL = /\b\d{3}\s\d{3}\s\d{2}\s\d{2}\b/g; // остаток телефона без 7
   const HEADER_WORD = /^(ученик|результ|сдав|бронза|серебро|золото|высшая|не указан)/i;
-  const LESSON_RE = /Урок\s*(?:№\s*)?(\d+)/i;
+  // Заголовком колонки может быть как обычный урок, так и отдельный пробник.
+  const JOURNAL_HEADER_RE = /^\s*(?:Урок\s*№\s*(\d+)(?:\s+.*|\s*[·—–-].*)?|Урок\s+(\d+)\s*|Пробник\s*(?:№\s*)?(\d+)(?:\s+.*|\s*[·—–-].*)?)\s*$/i;
+
+  function parseJournalHeader(value, idx) {
+    const title = String(value || '').replace(/\s+/g, ' ').trim();
+    const m = title.match(JOURNAL_HEADER_RE);
+    if (!m) return null;
+    const isProbe = !!m[3];
+    const number = isProbe ? m[3] : (m[1] || m[2]);
+    return {
+      n: Number(number),
+      idx,
+      type: isProbe ? 'probe' : 'lesson',
+      title: title || (isProbe ? `Пробник ${number}` : `Урок ${number}`)
+    };
+  }
 
   function parseDeadline(s) {
     const m = String(s).match(DATE_RE);
@@ -78,18 +93,11 @@
     const table = [...doc.querySelectorAll("table")].find((t) => VK_RE.test(t.textContent));
     if (!table) return null;
     const trs = [...table.querySelectorAll("tr")];
-    let lessons = [], lessonStart = 3;
+    let headers = [];
     for (const tr of trs) {
       const cells = [...tr.children].map(cellText);
-      const idx = cells.findIndex((c) => LESSON_RE.test(c));
-      if (idx >= 0) {
-        lessonStart = idx;
-        lessons = cells
-          .slice(idx)
-          .filter((c) => LESSON_RE.test(c))
-          .map((c) => ({ n: +c.match(LESSON_RE)[1], title: c.replace(/\n/g, " ").trim() }));
-        break;
-      }
+      const found = cells.map((c, i) => parseJournalHeader(c, i)).filter(Boolean);
+      if (found.length) { headers = found; break; }
     }
     const students = [];
     for (const tr of trs) {
@@ -102,15 +110,14 @@
         vk: st.vk,
         result: cells[1] || "",
         submitted: cells[2] || "",
-        cells: cells.slice(lessonStart).map(parseCellText),
+        cells: headers.map((h) => parseCellText(cells[h.idx] || "")),
       });
     }
     if (!students.length) return null;
-    if (!lessons.length) lessons = fallbackLessons(students);
-    lessons.sort((a, b) => a.n - b.n);
-    lessons.forEach((l, i) => (l.idx = i));
-    const mismatch = align(students, lessons.length);
-    return { lessons, students, source: "html", mismatch };
+    if (!headers.length) headers = fallbackLessons(students);
+    headers.forEach((l, i) => (l.idx = i));
+    const mismatch = align(students, headers.length);
+    return { lessons: headers, students, source: "html", mismatch };
   }
 
   /* ---------- TSV от команды ---------- */
@@ -119,14 +126,11 @@
     const h = rows[0].map((c) => String(c).trim());
     const vi = h.findIndex((c) => /vk\s*id/i.test(c));
     if (vi < 0) return null;
-    const li = h.findIndex((c) => LESSON_RE.test(c));
-    const start = li >= 0 ? li : 4;
+    const headerCells = h.map((c, i) => parseJournalHeader(c, i)).filter(Boolean);
+    if (!headerCells.length) return null;
     const ri = h.findIndex((c) => /результ/i.test(c));
     const si = h.findIndex((c) => /сдав/i.test(c));
-    const lessons = h.slice(start).map((c, i) => {
-      const m = c.match(LESSON_RE);
-      return { n: m ? +m[1] : i + 1, idx: i, title: c || "Урок " + (i + 1) };
-    });
+    const lessons = headerCells.map((x, i) => ({ ...x, idx: i }));
     const students = [];
     for (let i = 1; i < rows.length; i++) {
       const r = rows[i];
@@ -135,9 +139,9 @@
       students.push({
         name: cleanName(r[0]) || "id " + vk[0],
         vk: vk[0],
-        result: (ri >= 0 ? r[ri] : r[2]) || "",
-        submitted: (si >= 0 ? r[si] : r[3]) || "",
-        cells: r.slice(start).map(parseCellText),
+        result: (ri >= 0 ? r[ri] : r[3]) || "",
+        submitted: (si >= 0 ? r[si] : r[4]) || "",
+        cells: headerCells.map((col) => parseCellText(r[col.idx] || "")),
       });
     }
     if (!students.length) return null;
@@ -153,28 +157,26 @@
       const m = l.match(VK_RE);
       if (m && VK_LINE.test(l)) anchors.push({ i, vk: m[1] });
     });
-    if (anchors.length < 2) return null;
+    if (anchors.length < 1) return null;
 
-    const lessonMap = new Map();
+    // Сохраняем исходный порядок колонок: номер пробника не равен его позиции.
+    const lessons = [];
     for (let i = 0; i < anchors[0].i; i++) {
-      const m = lines[i].match(/^\s*Урок\s*(?:№\s*)?(\d+)/i);
-      if (!m) continue;
+      const header = parseJournalHeader(lines[i], lessons.length);
+      if (!header) continue;
       let title = lines[i].trim();
       const nxt = (lines[i + 1] || "").trim();
       if (
         nxt &&
-        !LESSON_RE.test(nxt) &&
+        !JOURNAL_HEADER_RE.test(nxt) &&
         !VK_LINE.test(nxt) &&
         !BARE_PCT.test(nxt) &&
         !DATE_RE.test(nxt) &&
         !/^(Бронза|Серебро|Золото|Высшая|Не указан)/i.test(nxt)
-      )
-        title += " " + nxt;
-      const n = +m[1];
-      if (!lessonMap.has(n) || lessonMap.get(n).title.length < title.length)
-        lessonMap.set(n, { n, title });
+      ) title += " " + nxt;
+      header.title = title.replace(/\s+/g, " ").trim();
+      lessons.push(header);
     }
-    let lessons = [...lessonMap.values()].sort((a, b) => a.n - b.n);
 
     const students = [];
     for (let a = 0; a < anchors.length; a++) {
@@ -182,45 +184,62 @@
       let ni = i - 1;
       while (ni >= 0 && !lines[ni].trim()) ni--;
       let name = (lines[ni] || "").trim();
-      if (HEADER_WORD.test(name) || PHONE_LINE.test(name) || BARE_PCT.test(name) || DATE_RE.test(name))
-        name = "";
+      if (HEADER_WORD.test(name) || PHONE_LINE.test(name) || BARE_PCT.test(name) || DATE_RE.test(name)) name = "";
       const end = a + 1 < anchors.length ? anchors[a + 1].i - 1 : lines.length;
       let j = i + 1;
       while (j < end && !lines[j].trim()) j++;
       if (j < end && PHONE_LINE.test(lines[j].trim())) j++;
+
+      // В выгрузке первые два процента — агрегаты «Результ.» и «Сдав.».
+      // Третий процент уже может быть результатом первого урока.
       let result = "", submitted = "", taken = 0;
       while (j < end && taken < 2) {
         const t = lines[j].trim();
         if (!t) { j++; continue; }
         if (BARE_PCT.test(t)) {
-          if (!taken) result = t; else submitted = t;
+          if (taken === 0) result = t; else submitted = t;
           taken++; j++;
         } else break;
       }
+
+      // В текстовом копировании дата и процент могут идти в любом порядке.
+      // Собираем их в одну ячейку, не создавая лишнюю ячейку из даты.
       const cells = [];
+      let pending = null;
+      const flush = () => { if (pending) cells.push(pending); pending = null; };
       while (j < end) {
         const t = lines[j].trim();
         if (!t) { j++; continue; }
         if (BARE_PCT.test(t)) {
-          const pct = parseFloat(t);
+          if (pending && pending.pct != null) flush();
+          if (!pending) pending = { pct: null, deadline: null };
+          pending.pct = parseFloat(t.replace(',', '.'));
           j++;
-          let dl = null;
-          while (j < end && !lines[j].trim()) j++;
-          if (j < end) {
-            const t2 = lines[j].trim();
-            if (t2 === "-/-") j++;
-            else if (DATE_RE.test(t2)) { dl = parseDeadline(t2); j++; }
-          }
-          cells.push({ pct, deadline: dl });
           continue;
         }
-        if (t === "-/-") { cells.push({ pct: null, deadline: null }); j++; continue; }
-        if (DATE_RE.test(t)) { cells.push({ pct: null, deadline: parseDeadline(t) }); j++; continue; }
+        if (DATE_RE.test(t)) {
+          if (pending && pending.deadline != null) flush();
+          if (!pending) pending = { pct: null, deadline: null };
+          pending.deadline = parseDeadline(t);
+          j++;
+          continue;
+        }
+        if (t === "-/-") {
+          flush();
+          cells.push({ pct: null, deadline: null });
+          j++;
+          continue;
+        }
         break;
       }
+      flush();
       students.push({ name: cleanName(name) || "id" + vk, vk, result, submitted, cells });
     }
-    if (!lessons.length) lessons = fallbackLessons(students);
+    if (!lessons.length) {
+      const fallback = fallbackLessons(students);
+      fallback.forEach((l, i) => (l.idx = i));
+      return { lessons: fallback, students, source: "raw", mismatch: 0 };
+    }
     lessons.forEach((l, i) => (l.idx = i));
     const mismatch = align(students, lessons.length);
     return { lessons, students, source: "raw", mismatch };
@@ -253,6 +272,9 @@
   }
 
   function defaultLesson(lk, slotKey) {
+    // В сыром Ctrl+A/Ctrl+C текст теряет границы пустых/вложенных ячеек.
+    // При несовпадении числа ячеек нельзя автоматически назначать балл пробника.
+    if (lk.source === "raw" && lk.mismatch > 0) return -1;
     const probs = lk.lessons.filter((l) => /пробник/i.test(l.title));
     const entry = lk.lessons.find((l) => /входн/i.test(l.title));
     if (slotKey === "entry") return entry ? entry.idx : probs[0] ? probs[0].idx : -1;
@@ -348,7 +370,7 @@
         });
         for (const h of sub.students_homeworks ?? []) {
           if (!cells.has(h.user_id)) cells.set(h.user_id, new Map());
-          cells.get(h.user_id).set(String(sub.homework_id), h);
+          cells.get(h.user_id).set(key, h);
         }
       }
     }
@@ -356,7 +378,6 @@
 
     // 5. Сборка TSV
     const ST = { passed: "сдано", turned_after_deadline: "сдано после дедлайна", failed: "не сдано", on_review: "на проверке", to_do: "к выполнению" };
-    const CHECKED = ["passed", "turned_after_deadline", "failed"];
     const p2 = n => String(n).padStart(2, "0");
     const dl = d => {
       if (!d) return "-/-";
@@ -369,7 +390,16 @@
     };
 
     const head = ["Имя", "VK ID", "Телефон", "Результ.", "Сдав."];
-    for (const c of cols) head.push(`Урок ${c.order} · ${c.title || "lesson " + c.lessonId} · ${c.name}`);
+    const probeNumber = value => {
+      const m = String(value || "").match(/пробник\s*(?:№\s*)?(\d+)/i);
+      return m ? Number(m[1]) : null;
+    };
+    for (const c of cols) {
+      const probe = probeNumber(c.title) ?? probeNumber(c.name);
+      const label = probe != null ? `Пробник ${probe}` : `Урок №${c.order}`;
+      const detail = [c.title, c.name].filter(Boolean).join(" · ");
+      head.push(`${label}${detail ? " · " + detail : ""}`);
+    }
 
     const lines = [head.join("\t")];
     for (const s of students) {
@@ -382,10 +412,12 @@
         m?.hw_pass_rate != null ? m.hw_pass_rate + "%" : "–"
       ];
       for (const c of cols) {
-        const h = cells.get(s.id)?.get(String(c.hwId));
+        const h = cells.get(s.id)?.get(`${c.lessonId}:${c.hwId}`);
         if (!h) { row.push("–"); continue; }
-        const pct = CHECKED.includes(h.status) && h.performance_rate != null ? " " + h.performance_rate + "%" : "";
-        row.push(`${ST[h.status] ?? h.status}${pct} ${dl(h.deadline)}`);
+        // performance_rate — источник результата. Не отбрасываем его из-за
+        // статуса: API может вернуть процент и для статусов вне CHECKED.
+        const pct = h.performance_rate != null ? " " + h.performance_rate + "%" : "";
+        row.push(`${ST[h.status] ?? h.status ?? "без статуса"}${pct} ${dl(h.deadline)}`);
       }
       lines.push(row.join("\t"));
     }

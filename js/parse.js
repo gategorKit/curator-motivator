@@ -60,7 +60,16 @@
     if (headerRow >= 0) {
       const h = rows[headerRow];
       const ni = h.findIndex(c => NAME_RE.test(c));
-      const si = h.findIndex(c => SCORE_RE.test(c));
+      // Если в таблице есть отдельная колонка «Пробник N», она приоритетнее
+      // общих агрегатов «Результ.» / «Сдав.». При нескольких пробниках
+      // выбираем последний — обычно это самый свежий результат.
+      const probeIndexes = h.reduce((out, c, i) => {
+        if (/пробник\s*(?:№\s*)?\d*/i.test(String(c))) out.push(i);
+        return out;
+      }, []);
+      const si = probeIndexes.length
+        ? probeIndexes[probeIndexes.length - 1]
+        : h.findIndex(c => SCORE_RE.test(c));
       if (ni >= 0) nameIdx = ni;
       if (si >= 0) scoreIdx = si;
     } else {
@@ -83,6 +92,11 @@
 
   function extract(slot) {
     if (slot.lk) {
+      if (slot.lk.source === 'raw' && slot.lk.mismatch > 0) {
+        slot.list = [];
+        slot.secondary = false;
+        return;
+      }
       if (slot.lessonIdx == null || slot.lessonIdx < 0) { slot.list = []; slot.secondary = false; return; }
       const max = slot.maxPrim || 32;
       const lesson = slot.lk.lessons[slot.lessonIdx];
