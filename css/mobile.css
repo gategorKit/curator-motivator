@@ -938,3 +938,119 @@
     flex: 1 1 45%;
   }
 }
+
+
+/* ===== Дополнительная проверка узких экранов и мобильного импорта ===== */
+@media (max-width: 860px) {
+  html,
+  body {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+  main,
+  .view,
+  .layout,
+  .content,
+  .rail,
+  .panel,
+  .step,
+  .slot,
+  .hero,
+  .modal,
+  .modal-head {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .topbar {
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, env(safe-area-inset-right));
+  }
+  .topbar-right,
+  .brand,
+  .hero-stats,
+  .toolbar,
+  .btn-row,
+  .step-actions {
+    min-width: 0;
+  }
+  .brand-text strong,
+  .topbar-right,
+  .block-strip button,
+  .slot-note,
+  .hint {
+    overflow-wrap: anywhere;
+  }
+  .panel,
+  .step,
+  .slot {
+    overflow-wrap: anywhere;
+  }
+  .slot textarea,
+  .slot select,
+  .slot input,
+  .modal input,
+  .modal textarea,
+  .modal select {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .slot-lk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .table-wrap,
+  .scale-wrap,
+  .pay-preview {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .table-wrap table,
+  .scale-table {
+    max-width: none;
+  }
+  .modal,
+  .modal.wide,
+  .modal.narrow {
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-right: max(14px, env(safe-area-inset-right));
+  }
+  .modal .btn,
+  .modal button {
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+  .bottomnav {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+  .bottomnav button {
+    min-width: 0;
+    touch-action: manipulation;
+  }
+}
+@media (max-width: 380px) {
+  main {
+    padding-left: 9px;
+    padding-right: 9px;
+  }
+  .panel,
+  .step {
+    padding: 12px;
+  }
+  .hero-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .hstat b {
+    font-size: 16px;
+  }
+  .bottomnav button span {
+    letter-spacing: -0.02em;
+  }
+  .toolbar .btn {
+    min-width: 0;
+    white-space: normal;
+  }
+}

@@ -436,6 +436,62 @@
     };
     window.__tsvFile = saveFile;
 
+    // На телефонах нет удобной консоли разработчика, а Clipboard API может
+    // отклонить запись после сетевых await. Поэтому показываем панель с
+    // отдельной кнопкой копирования (прямое действие пользователя), полем
+    // для ручного копирования и скачиванием TSV.
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "") ||
+      (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+    if (isMobile) {
+      document.getElementById("__cm_export_panel")?.remove();
+      const panel = document.createElement("div");
+      panel.id = "__cm_export_panel";
+      panel.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:rgba(3,8,20,.82);display:flex;align-items:flex-end;justify-content:center;padding:12px;box-sizing:border-box;font:14px system-ui,-apple-system,sans-serif;color:#eef3ff";
+      const card = document.createElement("div");
+      card.style.cssText = "width:100%;max-width:560px;max-height:88dvh;overflow:auto;background:#101a36;border:1px solid #40527d;border-radius:18px;padding:16px;box-sizing:border-box;box-shadow:0 16px 48px #0008";
+      const title = document.createElement("div");
+      title.textContent = `Экспорт готов · ${students.length} учеников · М${mod.order_id}`;
+      title.style.cssText = "font-size:17px;font-weight:800;margin-bottom:8px";
+      const status = document.createElement("p");
+      status.textContent = "Нажми «Скопировать таблицу», затем вернись в Куратор и вставь её в слот.";
+      status.style.cssText = "line-height:1.45;color:#c5d0ed;margin:0 0 12px";
+      const area = document.createElement("textarea");
+      area.readOnly = true;
+      area.value = tsv;
+      area.setAttribute("aria-label", "Экспортированная таблица TSV");
+      area.style.cssText = "display:block;width:100%;height:112px;resize:vertical;box-sizing:border-box;background:#070b18;color:#b9f4ff;border:1px solid #40527d;border-radius:10px;padding:10px;font:11px ui-monospace,monospace;margin-bottom:12px";
+      const actions = document.createElement("div");
+      actions.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:8px";
+      const makeButton = (label, primary) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.textContent = label;
+        b.style.cssText = `min-height:46px;border:1px solid ${primary ? "#56b6ef" : "#40527d"};border-radius:11px;padding:10px;background:${primary ? "#2875d8" : "#17244a"};color:#fff;font:700 14px system-ui;`;
+        return b;
+      };
+      const copyButton = makeButton("📋 Скопировать таблицу", true);
+      copyButton.style.gridColumn = "1 / -1";
+      copyButton.addEventListener("click", async () => {
+        try {
+          if (!navigator.clipboard?.writeText) throw new Error("Clipboard API недоступен");
+          await navigator.clipboard.writeText(tsv);
+          status.textContent = "Таблица скопирована. Вернись в Куратор и вставь её в слот.";
+        } catch {
+          area.focus(); area.select();
+          status.textContent = "Автокопирование запрещено браузером. Текст выделен: удерживай его и выбери «Копировать».";
+        }
+      });
+      const fileButton = makeButton("⬇ Скачать TSV", false);
+      fileButton.addEventListener("click", saveFile);
+      const closeButton = makeButton("Закрыть", false);
+      closeButton.addEventListener("click", () => panel.remove());
+      actions.append(copyButton, fileButton, closeButton);
+      card.append(title, status, area, actions);
+      panel.append(card);
+      document.body.append(panel);
+      console.log(`Готово: ${students.length}/${total} учеников, модуль М${mod.order_id}, ${cols.length} колонок. Таблица доступна в window.__tsv.`);
+      return;
+    }
+
     let copyVia = null;
     try { await navigator.clipboard.writeText(tsv); copyVia = "navigator.clipboard"; } catch {}
     if (!copyVia) try { if (typeof copy === "function") { copy(tsv); copyVia = "copy()"; } } catch {}

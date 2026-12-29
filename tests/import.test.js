@@ -90,3 +90,80 @@ test('export command preserves probe label and performance_rate for on_review', 
   assert.match(context.window.__tsv, /Пробник 4/);
   assert.match(context.window.__tsv, /на проверке 72%/);
 });
+
+
+test('regression: duplicate lesson numbers do not break probe column mapping', () => {
+  const { lk } = loadLK();
+  const headers = [
+    'Имя', 'VK ID', 'Телефон', 'Результ.', 'Сдав.',
+    'Урок №8 · ДЗ · Не указан',
+    'Урок №8 · ДЗ · Бронза',
+    'Урок №15 · ДЗ · Серебро',
+    'Пробник 4 · Итоговый пробник',
+  ];
+  const rows = [headers, [
+    'Тестовый ученик', '123456', '', '80%', '90%',
+    'сдано 10% 11.12.2026 / 23:59',
+    'сдано 20% 12.12.2026 / 23:59',
+    'сдано 30% 13.12.2026 / 23:59',
+    'сдано 72% 14.12.2026 / 23:59',
+  ]];
+  const parsed = lk.detect('', null, rows);
+  const probeIndex = lk.defaultLesson(parsed, 'cur');
+  assert.equal(parsed.lessons.length, 4);
+  assert.equal(probeIndex, 3);
+  assert.equal(parsed.lessons[probeIndex].type, 'probe');
+  assert.equal(parsed.students[0].cells[probeIndex].pct, 72);
+});
+
+test('regression: lesson dropdown uses column index, not lesson number', () => {
+  const ui = fs.readFileSync(path.join(root, 'js/ui.js'), 'utf8');
+  assert.match(ui, /l\.idx/);
+  assert.doesNotMatch(ui, /'<option value="'\s*\+\s*l\.n/);
+});
+
+test('mobile export shows a user-activated copy panel instead of relying on console', async () => {
+  const nodes = [];
+  class Node {
+    constructor(tag) { this.tagName = tag; this.style = {}; this.children = []; this.listeners = {}; this.value = ''; }
+    append(...items) { this.children.push(...items); }
+    appendChild(item) { this.children.push(item); return item; }
+    addEventListener(type, fn) { this.listeners[type] = fn; }
+    setAttribute() {}
+    remove() { this.removed = true; }
+    focus() {}
+    select() {}
+    click() {}
+  }
+  let copied = null;
+  const document = {
+    body: new Node('body'),
+    getElementById: () => null,
+    createElement: tag => { const n = new Node(tag); nodes.push(n); return n; },
+    querySelectorAll: () => [],
+  };
+  const context = {
+    window: { matchMedia: () => ({ matches: true }) }, console, Date, Map, Number, String, Infinity,
+    navigator: { userAgent: 'iPhone', clipboard: { writeText: async value => { copied = value; } } },
+    localStorage: { getItem: key => key === 'token' ? 'test-token' : null },
+    location: { pathname: '/stream/123/students' }, document,
+    fetch: async url => {
+      let data;
+      if (url.includes('/students?')) data = { total: 1, course: { id: 5 }, students: [{ id: 10, name: 'Test Student', vk_id: 123456 }], limit: 20 };
+      else if (url.endsWith('/modules')) data = { modules: [{ id: 7, order_id: 4, is_current: true, homeworks_count: 1 }] };
+      else data = { students: [{ user_id: 10 }], columns: [{ order_id: 2, lesson_id: 12, title: 'Пробник 4', subcolumns: [{ homework_id: 112, name: 'Итог', students_homeworks: [{ user_id: 10, status: 'passed', performance_rate: 72 }] }] }] };
+      return { ok: true, json: async () => ({ data }) };
+    },
+    setTimeout() {}, URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} }, Blob: function Blob() {},
+  };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/lk.js'), 'utf8'), context);
+  await vm.runInContext(context.window.CM.lk.COMMAND, context);
+  const panel = document.body.children.find(n => n.id === '__cm_export_panel');
+  assert.ok(panel, 'mobile panel should be mounted');
+  const card = panel.children[0];
+  const actions = card.children[3];
+  const copyButton = actions.children[0];
+  await copyButton.listeners.click();
+  assert.match(copied, /Пробник 4/);
+});

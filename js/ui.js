@@ -197,12 +197,12 @@
     let inner = "";
     if (slot && slot.lk) {
       const opts =
-        '<option value="-1">— нет пробника —</option>' +
+        '<option value="-1">— не выбрана —</option>' +
         slot.lk.lessons
           .map(
             (l) =>
               '<option value="' +
-              l.n +
+              l.idx +
               '">' +
               esc(l.title.slice(0, 46)) +
               "</option>",
@@ -213,11 +213,11 @@
         slot.lk.students.length +
         " учеников · " +
         slot.lk.lessons.length +
-        " уроков · " +
+        " колонок · " +
         slot.lk.source +
         "</div>" +
         '<div class="slot-lk">' +
-        '<label>Урок-пробник<select data-role="lkLesson">' +
+        '<label>Колонка результата<select data-role="lkLesson">' +
         opts +
         "</select></label>" +
         '<label>Макс. перв.<input type="number" data-role="lkMax" min="1" max="100" inputmode="numeric" value="' +
@@ -296,7 +296,7 @@
       const l = slot.lk.lessons[slot.lessonIdx];
       const withPct = slot.list.filter((x) => x.raw != null).length;
       return (
-        "Урок: " +
+        "Колонка: " +
         (l ? l.title : "—") +
         ". Результат есть у " +
         withPct +
