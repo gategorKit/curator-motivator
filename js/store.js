@@ -74,6 +74,8 @@
   function emptySlot() {
     return {
       rows: null,
+      parseVersion: CM.parse ? CM.parse.VERSION : 2,
+      headers: [],
       headerRow: -1,
       hasHeader: false,
       nameIdx: 0,
@@ -118,21 +120,21 @@
       S.slots = d.slots;
       Object.keys(S.slots).forEach((k) => {
         const slot = S.slots[k];
-        const needsColumnMigration = !Object.prototype.hasOwnProperty.call(slot, "vkIdx");
+        const needsParserMigration = !!slot.rows && slot.parseVersion !== (CM.parse && CM.parse.VERSION ? CM.parse.VERSION : 2);
         migrateSlot(slot);
-        // Старые сохранённые таблицы были импортированы без VK-сопоставления
-        // и распознавания Б1/Б3/Б4. Переразбираем их один раз при обновлении.
-        if (needsColumnMigration && slot.rows && CM.parse) {
+        // Переразбираем сохранённые таблицы после изменения алгоритма:
+        // multi-row headers, VK ID внутри ячейки имени и выбор Б1/Б3/Б4.
+        if (needsParserMigration && slot.rows && CM.parse) {
           const detected = CM.parse.detectColumns(slot.rows, k, block);
-          if (detected.headerRow >= 0) {
-            slot.headerRow = detected.headerRow;
-            slot.hasHeader = true;
-            slot.nameIdx = detected.nameIdx;
-            slot.scoreIdx = detected.scoreIdx;
-            slot.vkIdx = detected.vkIdx;
-            slot.secondaryHint = detected.secondaryHint;
-            CM.parse.extract(slot);
-          }
+          slot.headerRow = detected.headerRow;
+          slot.hasHeader = detected.headerRow >= 0;
+          slot.nameIdx = detected.nameIdx;
+          slot.scoreIdx = detected.scoreIdx;
+          slot.vkIdx = detected.vkIdx;
+          slot.headers = detected.headers || [];
+          slot.secondaryHint = detected.secondaryHint;
+          slot.parseVersion = CM.parse.VERSION || 2;
+          CM.parse.extract(slot);
         }
       });
       S.students = d.students || [];

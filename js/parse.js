@@ -56,66 +56,116 @@
   }
 
   function detectColumns(rows, slotKey, block) {
-    let headerRow = -1;
-    for (let i = 0; i < Math.min(5, rows.length); i++) {
+    rows = (rows || []).map(r => Array.isArray(r) ? r.map(v => String(v == null ? '' : v).trim()) : []);
+    const width = Math.max(0, ...rows.map(r => r.length));
+    const target = block != null && slotKey
+      ? CM.blocks.slotsFor(block).find(x => x.key === slotKey)?.num
+      : null;
+
+    // Старый сайт умел читать многострочную шапку. Здесь восстанавливаем её:
+    // объединяем заголовки по вертикали до первой строки с VK ID/ссылкой/числовым ID.
+    const rawHeaderRow = rows.findIndex(r => r.some(c => NAME_RE.test(c)) && r.some(c => SCORE_RE.test(c)));
+    const headerVkIdx = rawHeaderRow >= 0 ? rows[rawHeaderRow].findIndex(c => VK_RE.test(c)) : -1;
+    let firstDataRow = -1;
+    for (let i = Math.max(1, rawHeaderRow + 1); i < rows.length; i++) {
       const r = rows[i];
-      if (r.some(c => NAME_RE.test(c)) && r.some(c => SCORE_RE.test(c))) { headerRow = i; break; }
+      const hasEmbeddedVk = r.some(c => /(?:VK\s*ID\s*:?\s*\d{3,}|vk\.com\/(?:id)?[\w.]+)/i.test(c));
+      const hasSeparateVk = headerVkIdx >= 0 && !!CM.parse.parseVk(r[headerVkIdx] || '').id;
+      const hasNumericVkCell = r.some(c => /^\d{5,12}$/.test(String(c || '').trim())) && r.some(c => /[а-яё]/i.test(String(c || '')));
+      if (hasEmbeddedVk || hasSeparateVk || hasNumericVkCell) { firstDataRow = i; break; }
     }
-    const width = Math.max(...rows.map(r => r.length));
-    let nameIdx = 0, scoreIdx = Math.min(1, width - 1), vkIdx = -1;
-    let scoreIndexes = [];
-    if (headerRow >= 0) {
-      const h = rows[headerRow];
-      const ni = h.findIndex(c => NAME_RE.test(c));
-      vkIdx = h.findIndex(c => VK_RE.test(c));
-      scoreIndexes = h.reduce((out, c, i) => {
-        if (SCORE_RE.test(String(c)) && !NAME_RE.test(String(c)) && !VK_RE.test(String(c))) out.push(i);
-        return out;
-      }, []);
-      // Если в одной таблице лежат Б1/Б3/Б4, выбираем колонку именно
-      // того блока, который сейчас импортируется в соответствующий слот.
-      const target = block != null && slotKey
-        ? CM.blocks.slotsFor(block).find(x => x.key === slotKey)?.num
-        : null;
-      const matching = target == null ? -1 : scoreIndexes.find(i => blockNumber(h[i]) === target);
-      const probeIndexes = scoreIndexes.filter(i => /пробник/i.test(String(h[i] || '')));
-      const si = matching >= 0 ? matching : probeIndexes.length ? probeIndexes[probeIndexes.length - 1] : scoreIndexes[0];
-      if (ni >= 0) nameIdx = ni;
+
+    // Таблицы без VK ID тоже поддерживаем: ищем первую строку, где в колонке
+    // имени есть текст, а в одной из колонок результата — число/балл.
+    if (firstDataRow < 0) {
+      const candidateNameIdx = rawHeaderRow >= 0
+        ? Math.max(0, rows[rawHeaderRow].findIndex(c => NAME_RE.test(c))) : 0;
+      const candidateScoreIdxs = rawHeaderRow >= 0
+        ? rows[rawHeaderRow].reduce((a, c, i) => { if (SCORE_RE.test(c) && i !== candidateNameIdx && !VK_RE.test(c)) a.push(i); return a; }, [])
+        : Array.from({ length: width }, (_, i) => i).filter(i => i !== candidateNameIdx);
+      for (let i = Math.max(1, rawHeaderRow + 1); i < rows.length; i++) {
+        const nameCell = String(rows[i][candidateNameIdx] || '').trim();
+        const hasName = /[а-яёa-z]{2,}/i.test(nameCell);
+        const hasScore = candidateScoreIdxs.some(c => CM.scale.parseCell(rows[i][c]) !== null);
+        if (hasName && hasScore) { firstDataRow = i; break; }
+      }
+    }
+
+    let headerRow = rawHeaderRow;
+    let headers = [];
+    if (firstDataRow > 0) {
+      headerRow = firstDataRow - 1;
+      headers = Array.from({ length: width }, (_, c) => rows.slice(0, firstDataRow)
+        .map(r => r[c] || '').filter(Boolean).join(' · '));
+    } else if (rawHeaderRow >= 0) {
+      headers = Array.from({ length: width }, (_, c) => rows[rawHeaderRow][c] || '');
+      firstDataRow = rawHeaderRow + 1;
+    } else {
+      firstDataRow = 0;
+    }
+
+    let nameIdx = headers.findIndex(c => NAME_RE.test(c));
+    let vkIdx = headers.findIndex(c => VK_RE.test(c));
+    const scoreIndexes = headers.reduce((out, c, i) => {
+      if (SCORE_RE.test(String(c)) && !NAME_RE.test(String(c)) && !VK_RE.test(String(c))) out.push(i);
+      return out;
+    }, []);
+
+    if (nameIdx < 0) nameIdx = 0;
+    let scoreIdx = Math.min(1, Math.max(0, width - 1));
+    if (scoreIndexes.length) {
+      const matching = target == null ? -1 : scoreIndexes.find(i => blockNumber(headers[i]) === target);
+      const roleRe = slotKey === 'entry' ? /входн|начал/i
+        : slotKey === 'prev' ? /прошл|предыдущ/i
+        : slotKey === 'cur' ? /текущ|последн|актуал/i : null;
+      const roleMatch = matching < 0 && roleRe ? scoreIndexes.find(i => roleRe.test(headers[i])) : -1;
+      const probeIndexes = scoreIndexes.filter(i => /пробник/i.test(String(headers[i] || '')));
+      const si = matching >= 0 ? matching : roleMatch >= 0 ? roleMatch
+        : probeIndexes.length ? probeIndexes[probeIndexes.length - 1]
+        : slotKey === 'cur' ? scoreIndexes[scoreIndexes.length - 1]
+        : slotKey === 'prev' && scoreIndexes.length > 1 ? scoreIndexes[scoreIndexes.length - 2]
+        : scoreIndexes[0];
       if (si >= 0) scoreIdx = si;
     } else {
-      let bn = -1, bns = 0, bs = -1, bss = 0;
+      // Без распознаваемой шапки: ищем наиболее вероятные колонки имени и результата.
+      let bestName = -1, bestNameScore = -1, bestScore = -1, bestScoreCount = -1;
       for (let c = 0; c < width; c++) {
         let words = 0, nums = 0;
-        rows.slice(0, 40).forEach(r => {
-          const v = (r[c] || '').trim();
-          if (/[а-яё]{2,}/i.test(v) && !/\d/.test(v)) words++;
+        rows.slice(firstDataRow).forEach(r => {
+          const v = String(r[c] || '').trim();
+          if (/[а-яё]{2,}/i.test(v) && !/\d/.test(v) && !CM.parse.parseVk(v).id) words++;
           if (CM.scale.parseCell(v)) nums++;
         });
-        if (words > bns) { bns = words; bn = c; }
-        if (nums > bss) { bss = nums; bs = c; }
+        if (words > bestNameScore) { bestNameScore = words; bestName = c; }
+        if (nums > bestScoreCount && c !== bestName) { bestScoreCount = nums; bestScore = c; }
       }
-      if (bn >= 0) nameIdx = bn;
-      if (bs >= 0 && bs !== nameIdx) scoreIdx = bs;
+      if (bestName >= 0) nameIdx = bestName;
+      if (bestScore >= 0) scoreIdx = bestScore;
     }
-    // В комбинированной таблице режим баллов определяем по всем колонкам
-    // блоков, а не только по выбранному столбцу: входной может быть <=32,
-    // хотя остальные результаты в этой же таблице явно тестовые.
+
+    // Если VK ID не вынесен в отдельную колонку, он может находиться прямо в ячейке имени.
+    if (vkIdx < 0) {
+      const candidate = headers.findIndex((h, i) => i !== nameIdx && /vk|ссылк|профил/i.test(h));
+      if (candidate >= 0) vkIdx = candidate;
+    }
+
     let secondaryHint = false;
-    if (headerRow >= 0 && scoreIndexes.length) {
-      const hasTestLabel = scoreIndexes.some(i => /тест/i.test(String(rows[headerRow][i] || '')));
-      const hasPrimaryLabel = scoreIndexes.some(i => /первич/i.test(String(rows[headerRow][i] || '')));
-      const values = rows.slice(headerRow + 1).flatMap(r => scoreIndexes.map(i => CM.scale.parseCell(r[i])).filter(Boolean).map(x => x.v));
-      secondaryHint = hasPrimaryLabel ? false : hasTestLabel || values.some(v => v > CM.scale.MAX_PRIM) || scoreIndexes.some(i => blockNumber(rows[headerRow][i]) != null);
+    if (scoreIndexes.length) {
+      const selectedHeader = String(headers[scoreIdx] || '');
+      // Режим определяем по выбранному столбцу, а не по всей таблице:
+      // Б1 может быть первичным, а Б3/Б4 — уже тестовыми баллами.
+      const selectedIsPrimary = /первич/i.test(selectedHeader);
+      const selectedLooksLikeTest = /(?:блок|(?:^|\s)б\s*\d|входн|прошл|предыдущ|текущ|пробник|тест|вторич|результ)/i.test(selectedHeader);
+      const selectedValues = rows.slice(firstDataRow).map(r => CM.scale.parseCell(r[scoreIdx])).filter(x => x !== null).map(x => x.v);
+      secondaryHint = !selectedIsPrimary && (selectedLooksLikeTest || selectedValues.some(v => v > CM.scale.MAX_PRIM));
     }
-    return { headerRow, nameIdx, scoreIdx, vkIdx, width, scoreIndexes, secondaryHint };
+    return { headerRow, nameIdx, scoreIdx, vkIdx, width, scoreIndexes, headers, firstDataRow, secondaryHint };
   }
 
   function extract(slot) {
     if (slot.lk) {
       if (slot.lk.source === 'raw' && slot.lk.mismatch > 0) {
-        slot.list = [];
-        slot.secondary = false;
-        return;
+        slot.list = []; slot.secondary = false; return;
       }
       if (slot.lessonIdx == null || slot.lessonIdx < 0) { slot.list = []; slot.secondary = false; return; }
       const max = slot.maxPrim || 32;
@@ -123,29 +173,48 @@
       slot.list = slot.lk.students.map(s => {
         const cell = s.cells[slot.lessonIdx] || { pct: null, deadline: null };
         const raw = cell.pct == null ? null : Math.round(cell.pct * max / 100);
-        return {
-          name: CM.lk.cleanName(s.name) || ('id' + s.vk), vk: s.vk,
-          raw, pct: cell.pct, status: cell.status || '', hint: 'prim',
-          cells: s.cells, lessonTitle: lesson ? lesson.title : ''
-        };
+        return { name: CM.lk.cleanName(s.name) || ('id' + s.vk), vk: s.vk,
+          raw, pct: cell.pct, status: cell.status || '', hint: 'prim', cells: s.cells,
+          lessonTitle: lesson ? lesson.title : '' };
       });
       slot.secondary = false;
       return;
     }
     if (!slot.rows) { slot.list = []; slot.secondary = false; return; }
-    const start = slot.hasHeader ? slot.headerRow + 1 : 0;
+    const start = slot.hasHeader ? slot.headerRow + 1 : (slot.firstDataRow || 0);
     const list = [];
     for (let i = start; i < slot.rows.length; i++) {
-      const r = slot.rows[i];
-      const name = CM.lk.cleanName((r[slot.nameIdx] || '').trim());
+      const r = slot.rows[i] || [];
+      const rawName = String(r[slot.nameIdx] || '').trim();
+      const name = CM.lk.cleanName(rawName)
+        .replace(/\bVK\s*ID\s*:?\s*\d{3,}\b/ig, '')
+        .replace(/https?:\/\/(?:www\.)?vk\.(?:com|ru)\/[\w.]+/ig, '')
+        .replace(/\s+/g, ' ').trim();
       if (!name || CM.lk.isDateName(name) || /^-?\/?-?$/.test(name)) continue;
       if (NAME_RE.test(name) && !slot.hasHeader && i === 0) continue;
       const parsed = CM.scale.parseCell(r[slot.scoreIdx]);
-      const vk = slot.vkIdx >= 0 ? CM.parse.parseVk(r[slot.vkIdx] || '').id : null;
-      list.push({ name, vk: vk || null, raw: parsed ? parsed.v : null, pct: null, hint: parsed ? parsed.hint : null, cells: null, lessonTitle: '' });
+      let vk = slot.vkIdx >= 0 ? CM.parse.parseVk(r[slot.vkIdx] || '').id : null;
+      if (!vk) {
+        for (const cell of r) {
+          const raw = String(cell || '');
+          const embedded = raw.match(/VK\s*ID\s*:?\s*(\d{3,})/i);
+          const parsedVk = CM.parse.parseVk(raw).id;
+          if (embedded) { vk = embedded[1]; break; }
+          if (parsedVk) { vk = parsedVk; break; }
+        }
+      }
+      list.push({ name: name || (vk ? 'Ученик' : ''), vk: vk || null,
+        raw: parsed ? parsed.v : null, pct: null, hint: parsed ? parsed.hint : null,
+        cells: null, lessonTitle: '' });
     }
     slot.list = list;
     slot.secondary = slot.mode === 'test' ? true : slot.mode === 'prim' ? false : !!slot.secondaryHint || CM.scale.detectSecondary(list);
+  }
+
+  function usableName(name) {
+    if (CM.tpl && typeof CM.tpl.usableTableName === 'function') return CM.tpl.usableTableName(name);
+    const v = String(name || '').trim();
+    return !!v && !/^(?:ученик(?:\s*№?\s*\d+)?|студент|пользователь|id\d+|[-—–]+|не указан|unknown|noname)$/i.test(v);
   }
 
   function normKey(name) {
@@ -167,7 +236,7 @@
           const prev = old.get(k);
           map.set(k, {
             id: prev ? prev.id : CM.store.nextId(),
-            name: (prev && !/^(?:ученик|id\d+)$/i.test(String(prev.name || '').trim())) ? prev.name : item.name,
+            name: (prev && (prev.nameManual || usableName(prev.name))) ? prev.name : item.name,
             vk: item.vk ? 'id' + item.vk : (prev ? prev.vk : ''),
             vkId: item.vk ? +item.vk : (prev ? prev.vkId : null),
             sex: prev ? prev.sex : CM.tpl.detectSex(item.name),
@@ -186,7 +255,7 @@
           });
         }
         const s = map.get(k);
-        if (/^(?:ученик(?:\s*№?\s*\d+)?|id\d+)$/i.test(String(s.name || '').trim()) && !/^(?:ученик(?:\s*№?\s*\d+)?|id\d+)$/i.test(String(item.name || '').trim())) s.name = item.name;
+        if (!s.nameManual && !usableName(s.name) && usableName(item.name)) s.name = item.name;
         s.raw[key] = item.raw;
         s.present[key] = true;
         s.hint[key] = item.hint;
@@ -257,5 +326,5 @@
     return { id: null, screen: null };
   }
 
-  CM.parse = { splitTable, fromFile, detectColumns, extract, merge, recalc, categorize, normKey, parseVk, dateNameRatio, usable };
+  CM.parse = { VERSION: 2, splitTable, fromFile, detectColumns, extract, merge, recalc, categorize, normKey, parseVk, dateNameRatio, usable };
 })();

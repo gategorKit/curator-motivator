@@ -233,9 +233,9 @@
         const width = Math.max(...slot.rows.map((r) => r.length));
         for (let c = 0; c < width; c++) {
           const h =
-            slot.hasHeader && slot.rows[slot.headerRow][c]
-              ? slot.rows[slot.headerRow][c]
-              : "Столбец " + String.fromCharCode(65 + c);
+            (slot.headers && slot.headers[c]) ||
+            (slot.hasHeader && slot.rows[slot.headerRow] && slot.rows[slot.headerRow][c]) ||
+            "Столбец " + String.fromCharCode(65 + c);
           opts +=
             '<option value="' + c + '">' + esc(h.slice(0, 28)) + "</option>";
         }
@@ -310,8 +310,9 @@
     const mode = slot.secondary
       ? "тестовые (как есть)"
       : "первичные → тестовые по шкале";
+    const withScore = slot.list.filter(x => x.raw != null).length;
     return (
-      "Распознано: " + slot.list.length + " учеников. Баллы: " + mode + "."
+      "Распознано: " + slot.list.length + " учеников; числовой результат найден у " + withScore + ". Баллы: " + mode + "."
     );
   }
   function renderSlots() {

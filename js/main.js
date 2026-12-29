@@ -127,6 +127,8 @@
       slot.nameIdx = det.nameIdx;
       slot.scoreIdx = det.scoreIdx;
       slot.vkIdx = det.vkIdx;
+      slot.headers = det.headers || [];
+      slot.parseVersion = CM.parse.VERSION;
       slot.secondaryHint = det.secondaryHint;
       CM.parse.extract(slot);
       CM.ui.renderSlots();
@@ -634,7 +636,7 @@
       S.students.forEach((s) => {
         const u = s.vkId && byId.get(s.vkId);
         if (u) {
-          const placeholder = !String(s.name || '').trim() || /^(?:ученик(?:\s*№?\s*\d+)?|id\d+)$/i.test(String(s.name || '').trim());
+          const placeholder = !CM.tpl.usableTableName(s.name);
           if (!s.nameManual) s.vkFirstName = u.first_name || s.vkFirstName || '';
           if (placeholder && !s.nameManual && u.first_name) {
             s.name = [u.first_name, u.last_name].filter(Boolean).join(' ');
@@ -814,6 +816,9 @@
         CM.store.persistBlock();
       } else if (e.target.matches("[data-role=mapScore]")) {
         slot.scoreIdx = +e.target.value;
+        const selectedHeader = String((slot.headers || [])[slot.scoreIdx] || (slot.rows[slot.headerRow] || [])[slot.scoreIdx] || '');
+        if (/первич/i.test(selectedHeader)) slot.secondaryHint = false;
+        else if (/(?:блок|(?:^|\s)б\s*\d|входн|прошл|предыдущ|текущ|пробник|тест|вторич|результ)/i.test(selectedHeader)) slot.secondaryHint = true;
         CM.parse.extract(slot);
         CM.ui.refreshSlotCard(key);
         CM.store.persistBlock();

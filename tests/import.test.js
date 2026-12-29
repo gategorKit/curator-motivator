@@ -379,3 +379,91 @@ test('regression: Алё К block results 6/52/70 remain 6/52/70 test scores', (
   const student = context.window.CM.state.students[0];
   assert.deepEqual([student.entryTest, student.prevTest, student.curTest], [6, 52, 70]);
 });
+
+
+test('multi-row headers are combined and VK ID embedded in the name cell is extracted', () => {
+  const context = { window: { CM: {} }, console, Date, Map, Number, String };
+  vm.createContext(context);
+  for (const file of ['js/blocks.js', 'js/scale.js', 'js/templates.js', 'js/lk.js', 'js/parse.js']) {
+    vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), context);
+  }
+  const CM = context.window.CM;
+  CM.state = { scale: CM.scale.default(), block: 4, gender: 'f', strong: 70, weak: 50, students: [], slots: {} };
+  CM.store = { nextId: (() => { let n = 0; return () => 's' + (++n); })() };
+  const parse = CM.parse;
+  const rows = [
+    ['Ученик', 'Б1', 'Б3', 'Б4'],
+    ['', 'Входной', 'Прошлый', 'Текущий'],
+    ['Алё К VK ID: 701462252', '6', '52', '70'],
+  ];
+  for (const key of ['entry', 'prev', 'cur']) {
+    const det = parse.detectColumns(rows, key, 4);
+    if (key === 'cur') {
+      assert.equal(det.headerRow, 1);
+      assert.equal(det.scoreIdx, 3);
+      assert.equal(det.secondaryHint, true);
+    }
+    const slot = { rows, hasHeader: true, headerRow: det.headerRow, nameIdx: det.nameIdx,
+      scoreIdx: det.scoreIdx, vkIdx: det.vkIdx, secondaryHint: det.secondaryHint, mode: 'auto' };
+    parse.extract(slot);
+    CM.state.slots[key] = slot;
+  }
+  assert.equal(CM.state.slots.cur.list.length, 1);
+  assert.equal(CM.state.slots.cur.list[0].name, 'Алё К');
+  assert.equal(String(CM.state.slots.cur.list[0].vk), '701462252');
+  CM.state.students = parse.merge(CM.state.slots, 4, []);
+  parse.recalc();
+  assert.deepEqual([CM.state.students[0].entryTest, CM.state.students[0].prevTest, CM.state.students[0].curTest], [6, 52, 70]);
+});
+
+test('generated greeting prefers a valid table name over a different VK profile name', () => {
+  const context = { window: { CM: {
+    state: { block: 4, gender: 'f', scale: [] },
+    blocks: { meta: () => ({ topic: 'тест', month: 'Декабрь' }), slotsFor: () => [] },
+  } } };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/templates.js'), 'utf8'), context);
+  const tpl = context.window.CM.tpl;
+  const base = { name: 'Федя Дост', vkFirstName: 'Иван', sex: 'm', delta: null,
+    pct: {}, curTest: 70, curPrim: 12, prevTest: null, entryTest: null, debts: 0 };
+  assert.equal(tpl.ctxFor(base, { dim: false }).vars['имя'], 'Федя');
+  assert.equal(tpl.ctxFor({ ...base, name: 'Ученик' }, { dim: false }).vars['имя'], 'Иван');
+});
+
+test('auto score mode is determined by the selected column, not by another block column', () => {
+  const context = { window: { CM: {} }, console, Date, Map, Number, String };
+  vm.createContext(context);
+  for (const file of ['js/blocks.js', 'js/scale.js', 'js/lk.js', 'js/parse.js']) {
+    vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), context);
+  }
+  context.window.CM.state = { scale: context.window.CM.scale.default() };
+  const parse = context.window.CM.parse;
+  const rows = [
+    ['Ученик', 'VK ID', 'Б1 · Входной · Первичные', 'Б3 · Прошлый', 'Б4 · Текущий'],
+    ['Федя Дост', '701462252', '6', '52', '70'],
+  ];
+  const entry = parse.detectColumns(rows, 'entry', 4);
+  const prev = parse.detectColumns(rows, 'prev', 4);
+  const cur = parse.detectColumns(rows, 'cur', 4);
+  assert.equal(entry.secondaryHint, false);
+  assert.equal(prev.secondaryHint, true);
+  assert.equal(cur.secondaryHint, true);
+});
+
+test('merge upgrades an unclear table name but preserves a valid table name over VK', () => {
+  const context = { window: { CM: {
+    scale: { detectSecondary: () => true, convert: (v, h, secondary) => ({ prim: v, test: v, exact: true }) },
+    blocks: { slotsFor: () => [{ key: 'cur' }] },
+    tpl: { detectSex: () => 'm', usableTableName: n => /^[А-ЯЁа-яё]{2,}\s+[А-ЯЁа-яё]{2,}$/.test(String(n || '')) },
+    store: { nextId: (() => { let n = 0; return () => 's' + (++n); })() },
+  } }, console };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/parse.js'), 'utf8'), context);
+  const parse = context.window.CM.parse;
+  const old = [{ id: 'old', name: 'Алё К', vkId: 701462252, vk: 'id701462252', nameManual: false }];
+  const merged = parse.merge({ cur: { list: [{ name: 'Федя Дост', vk: '701462252', raw: 70 }] } }, 4, old);
+  assert.equal(merged[0].name, 'Федя Дост');
+  const preserved = parse.merge({ cur: { list: [{ name: 'Ученик', vk: '701462252', raw: 70 }] } }, 4,
+    [{ id: 'old', name: 'Федя Дост', vkId: 701462252, vk: 'id701462252', nameManual: false }]);
+  assert.equal(preserved[0].name, 'Федя Дост');
+});

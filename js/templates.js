@@ -223,14 +223,24 @@
   ]);
 
   function firstName(name) {
-    const parts = String(name || "")
-      .trim()
-      .split(/\s+/);
+    const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
     for (const p of parts) {
       const k = p.toLowerCase().replace(/ё/g, "е");
       if (FEMALE.has(k) || MALE.has(k)) return p;
     }
+    // Если словарь не знает имя, не отбрасываем первое слово фамилией.
     return parts[0] || "";
+  }
+  function usableTableName(name) {
+    const value = String(name || '').trim();
+    if (!value || /^(?:ученик(?:\s*№?\s*\d+)?|студент|пользователь|id\d+|[-—–]+|не указан|unknown|noname)$/i.test(value)) return false;
+    if (!/^[а-яёА-ЯЁ\s-]+$/.test(value) || !/[аеёиоуыэюя]/i.test(value)) return false;
+    const parts = value.split(/\s+/).filter(Boolean);
+    if (parts.length === 1) {
+      const k = parts[0].toLowerCase().replace(/ё/g, 'е');
+      return FEMALE.has(k) || MALE.has(k);
+    }
+    return parts.length <= 4 && parts.every(p => p.length >= 2);
   }
   function detectSex(name) {
     const tokens = String(name || "")
@@ -266,7 +276,9 @@
     const slots = CM.blocks.slotsFor(S.block);
     const prevSlot = slots.find((x) => x.key === "prev");
     const prevNum = prevSlot ? prevSlot.num : S.block > 1 ? S.block - 1 : null;
-    const sourceName = s.vkFirstName || s.name;
+    // Имя из таблицы — источник истины. VK используется только как fallback
+    // для заглушек, мусора или нераспознаваемого одиночного токена.
+    const sourceName = (s.nameManual || usableTableName(s.name)) ? s.name : (s.vkFirstName || s.name);
     const name =
       opts && opts.dim ? diminutive(sourceName) : firstName(sourceName) || sourceName;
     const d = s.delta;
@@ -314,5 +326,6 @@
     detectSex,
     diminutive,
     firstName,
+    usableTableName,
   };
 })();
