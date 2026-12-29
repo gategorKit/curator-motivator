@@ -15,7 +15,7 @@
   const PHONE_TAIL = /\b\d{3}\s\d{3}\s\d{2}\s\d{2}\b/g; // остаток телефона без 7
   const HEADER_WORD =
     /^(ученик|результ|сдав|бронза|серебро|золото|высшая|не указан)/i;
-  const LESSON_RE = /Урок\s*№\s*(\d+)/i;
+  const LESSON_RE = /Урок\s*(?:№\s*)?(\d+)/i;
 
   function parseDeadline(s) {
     const m = String(s).match(DATE_RE);
@@ -51,7 +51,6 @@
     return /^\d{2}\.\d{2}\.\d{4}/.test(String(n || "").trim());
   }
 
-  /* Текст ячейки с сохранением границ блоков (главный фикс склейки ID+телефон) */
   function cellText(el) {
     const clone = el.cloneNode(true);
     clone.querySelectorAll("br").forEach((b) => b.replaceWith("\n"));
@@ -125,7 +124,7 @@
     return { lessons, students, source: "html", mismatch };
   }
 
-  /* ---------- TSV от команды ---------- */
+  /* ---------- TSV от команды (поддержка старого и нового формата) ---------- */
   function fromTsv(rows) {
     if (!rows || rows.length < 2) return null;
     const h = rows[0].map((c) => String(c).trim());
@@ -133,6 +132,8 @@
     if (vi < 0) return null;
     const li = h.findIndex((c) => LESSON_RE.test(c));
     const start = li >= 0 ? li : 4;
+    const ri = h.findIndex((c) => /результ/i.test(c));
+    const si = h.findIndex((c) => /сдав/i.test(c));
     const lessons = h.slice(start).map((c, i) => {
       const m = c.match(LESSON_RE);
       return { n: m ? +m[1] : i + 1, idx: i, title: c || "Урок " + (i + 1) };
@@ -145,8 +146,8 @@
       students.push({
         name: cleanName(r[0]) || "id" + vk[0],
         vk: vk[0],
-        result: r[2] || "",
-        submitted: r[3] || "",
+        result: (ri >= 0 ? r[ri] : r[2]) || "",
+        submitted: (si >= 0 ? r[si] : r[3]) || "",
         cells: r.slice(start).map(parseCellText),
       });
     }
@@ -155,8 +156,7 @@
     return { lessons, students, source: "tsv", mismatch };
   }
 
-  /* ---------- Сырой текст (Ctrl+A Ctrl+C со страницы ЛК) ----------
-     Пустые строки — разделители, НЕ ячейки. Ячейка = % (+дата/-/-) | дата | -/-. */
+  /* ---------- Сырой текст (Ctrl+A Ctrl+C со страницы ЛК) ---------- */
   function fromRaw(text) {
     const lines = String(text).replace(/\r\n?/g, "\n").split("\n");
     const anchors = [];
@@ -168,7 +168,7 @@
 
     const lessonMap = new Map();
     for (let i = 0; i < anchors[0].i; i++) {
-      const m = lines[i].match(/^\s*Урок\s*№\s*(\d+)/i);
+      const m = lines[i].match(/^\s*Урок\s*(?:№\s*)?(\d+)/i);
       if (!m) continue;
       let title = lines[i].trim();
       const nxt = (lines[i + 1] || "").trim();
@@ -226,7 +226,7 @@
         if (!t) {
           j++;
           continue;
-        } // пустая строка = разделитель
+        }
         if (BARE_PCT.test(t)) {
           const pct = parseFloat(t);
           j++;
@@ -253,7 +253,7 @@
           j++;
           continue;
         }
-        break; // имя следующего ученика и т.п.
+        break;
       }
       students.push({
         name: cleanName(name) || "id" + vk,
@@ -298,8 +298,6 @@
     return null;
   }
 
-  /* Выбор урока: для текущего слота берём последний пробник, включая входной
-     (в модуле может быть только один пробник). */
   function defaultLesson(lk, slotKey) {
     const probs = lk.lessons.filter((l) => /пробник/i.test(l.title));
     const entry = lk.lessons.find((l) => /входн/i.test(l.title));
@@ -310,105 +308,147 @@
     return probs.length ? probs[probs.length - 1].idx : -1;
   }
 
-  /* ---------- Команда для консоли ЛК ----------
-     Сама скроллит ленивую таблицу, собирает строки по VK ID (дедуп),
-     работает с tr и div, заголовки уроков собирает по горизонтали. */
+  /* ---------- Команда для консоли ЛК: API-фетч вместо скролла ---------- */
   const COMMAND = [
-    "(async function(){",
-    "  var VK=/VK\\s*ID:\\s*(\\d{3,})/i, LESS=/Урок\\s*№\\s*(\\d+)/i;",
-    "  var sleep=function(ms){return new Promise(function(r){setTimeout(r,ms);});};",
-    "  var marks=function(t){return (t.match(/\\d{2}\\.\\d{2}\\.\\d{4}|\\/|-\\/|-|\\d+%/g)||[]).length;};",
-    "  marks=function(t){return (t.match(/\\d{2}\\.\\d{2}\\.\\d{4}/g)||[]).length+(t.match(/-\\/-/g)||[]).length+(t.match(/\\d+%/g)||[]).length;};",
-    "  function rowOf(node){",
-    "    var el=node.parentElement;",
-    "    while(el&&el!==document.body){",
-    '      var t=el.innerText||"";var m=t.match(/VK\\s*ID:\\s*(\\d{3,})/g);',
-    "      if(m&&m.length>1)return null;",
-    "      if(m&&m.length===1&&marks(t)>=5)return el;",
-    "      el=el.parentElement;",
+    "(async () => {",
+    '  const API = "https://api.100points.ru/api";',
+    '  const token = localStorage.getItem("token");',
+    "  const streamId = Number(location.pathname.match(/\\/stream\\/(\\d+)\\/)?.[1]);",
+    "  if (!token || !streamId) {",
+    '    console.error("Открой страницу группы /stream/<id>/students под своим аккаунтом и запусти снова");',
+    "    return;",
+    "  }",
+    "",
+    '  const H = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };',
+    "  const req = async (path, body) => {",
+    "    const r = await fetch(API + path, body",
+    '      ? { method: "POST", headers: H, body: JSON.stringify(body) }',
+    "      : { headers: H });",
+    "    if (!r.ok) throw new Error(`${r.status} ${path}`);",
+    "    return (await r.json()).data;",
+    "  };",
+    "",
+    "  // 1. Все ученики, пагинация до total",
+    "  const students = [];",
+    "  let offset = 0, total = Infinity, course;",
+    "  while (offset < total) {",
+    "    const p = await req(`/v1/curator/streams/${streamId}/students?offset=${offset}&limit=20`);",
+    "    total = p.total;",
+    "    course = p.course;",
+    "    students.push(...p.students);",
+    "    offset += p.limit || 20;",
+    "    if (!p.students.length) break;",
+    "  }",
+    '  if (!students.length || !course) { console.error("В группе нет учеников или курс не вернулся"); return; }',
+    "",
+    "  // 2. Текущий модуль (логика как на сайте)",
+    "  const mods = (await req(`/v1/curator/courses/${course.id}/modules`)).modules",
+    "    .filter(m => m.homeworks_count === undefined || m.homeworks_count > 0)",
+    "    .sort((a, b) => String(a.order_id).localeCompare(String(b.order_id), undefined, { numeric: true }));",
+    "  const mod = mods.find(m => m.is_current) ?? mods[0];",
+    '  if (!mod) { console.error("В курсе нет модулей с домашними заданиями"); return; }',
+    "",
+    "  // 3. Журнал пачками по 20",
+    "  const ids = students.map(s => s.id);",
+    "  const batches = [];",
+    "  for (let i = 0; i < ids.length; i += 20) {",
+    "    batches.push(await req(`/v1/curator/streams/${streamId}/modules/${mod.id}/journal`, { user_ids: ids.slice(i, i + 20) }));",
+    "  }",
+    "",
+    "  // 4. Колонки из всех пачек, ключ lesson_id:homework_id, заголовок с title урока",
+    "  const colMap = new Map(), cells = new Map(), metrics = new Map();",
+    "  for (const b of batches) {",
+    "    for (const s of b.students ?? []) metrics.set(s.user_id, s);",
+    "    for (const c of b.columns ?? []) for (const sub of c.subcolumns ?? []) {",
+    "      const key = `${c.lesson_id}:${sub.homework_id}`;",
+    "      if (!colMap.has(key)) colMap.set(key, {",
+    "        order: Number(c.order_id),",
+    "        lessonId: c.lesson_id,",
+    "        hwId: sub.homework_id,",
+    '        title: (c.title ?? "").trim(),',
+    '        name: (sub.name ?? "").trim()',
+    "      });",
+    "      for (const h of sub.students_homeworks ?? []) {",
+    "        if (!cells.has(h.user_id)) cells.set(h.user_id, new Map());",
+    "        cells.get(h.user_id).set(String(sub.homework_id), h);",
+    "      }",
     "    }",
-    "    return null;",
     "  }",
-    "  function vkNodes(){",
-    "    var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,null),out=[],n;",
-    "    while(n=w.nextNode()){if(/VK\\s*ID:/.test(n.nodeValue))out.push(n);}",
-    "    return out;",
-    "  }",
-    "  var rows=new Map(),lessons=new Map();",
-    "  function collect(){",
-    "    vkNodes().forEach(function(n){",
-    "      var r=rowOf(n);if(!r)return;var t=r.innerText;var m=t.match(VK);if(!m)return;",
-    "      if(!rows.has(m[1]))rows.set(m[1],t);",
-    "    });",
-    '    var els=document.querySelectorAll("div,th,td,span,p");',
-    "    for(var i=0;i<els.length;i++){",
-    "      var e=els[i];if(e.children.length>2)continue;",
-    '      var t=(e.innerText||"").trim();var m=t.match(LESS);',
-    "      if(!m||t.length>140||VK.test(t))continue;",
-    "      var num=+m[1];",
-    '      if(!lessons.has(num)||lessons.get(num).length<t.length)lessons.set(num,t.replace(/\\n/g," "));',
+    "  const cols = [...colMap.values()].sort((a, b) => a.order - b.order || a.lessonId - b.lessonId || a.hwId - b.hwId);",
+    "",
+    "  // 5. Сборка TSV",
+    '  const ST = { passed: "сдано", turned_after_deadline: "сдано после дедлайна", failed: "не сдано", on_review: "на проверке", to_do: "к выполнению" };',
+    '  const CHECKED = ["passed", "turned_after_deadline", "failed"];',
+    '  const p2 = n => String(n).padStart(2, "0");',
+    "  const dl = d => {",
+    '    if (!d) return "-/-";',
+    "    const t = new Date(d);",
+    "    return isNaN(t) ? d : `${p2(t.getDate())}.${p2(t.getMonth() + 1)}.${t.getFullYear()} / ${p2(t.getHours())}:${p2(t.getMinutes())}`;",
+    "  };",
+    "  const phone = v => {",
+    '    const d = (v ?? "").replace(/\\D/g, "");',
+    '    return d.length === 11 ? [d.slice(0,1), d.slice(1,4), d.slice(4,7), d.slice(7,9), d.slice(9,11)].join(" ") : (v ?? "");',
+    "  };",
+    "",
+    '  const head = ["Имя", "VK ID", "Телефон", "Результ.", "Сдав."];',
+    '  for (const c of cols) head.push(`Урок ${c.order} · ${c.title || "lesson " + c.lessonId} · ${c.name}`);',
+    "",
+    '  const lines = [head.join("\\t")];',
+    "  for (const s of students) {",
+    "    const m = metrics.get(s.id);",
+    "    const row = [",
+    '      s.name || "Ученик",',
+    '      s.vk_id ?? "",',
+    "      phone(s.phone),",
+    '      m?.performance_rate != null ? m.performance_rate + "%" : "–",',
+    '      m?.hw_pass_rate != null ? m.hw_pass_rate + "%" : "–"',
+    "    ];",
+    "    for (const c of cols) {",
+    "      const h = cells.get(s.id)?.get(String(c.hwId));",
+    '      if (!h) { row.push("–"); continue; }',
+    '      const pct = CHECKED.includes(h.status) && h.performance_rate != null ? " " + h.performance_rate + "%" : "";',
+    "      row.push(`${ST[h.status] ?? h.status}${pct} ${dl(h.deadline)}`);",
     "    }",
+    '    lines.push(row.join("\\t"));',
     "  }",
-    "  function scroller(el,horiz){",
-    "    while(el&&el!==document.body){",
-    "      var s=getComputedStyle(el);",
-    "      var can=horiz?(el.scrollWidth>el.clientWidth+40&&/auto|scroll/.test(s.overflowX)):(el.scrollHeight>el.clientHeight+40&&/auto|scroll/.test(s.overflowY));",
-    "      if(can)return el;el=el.parentElement;",
-    "    }",
-    "    return null;",
-    "  }",
-    "  collect();",
-    "  var first=rowOf(vkNodes()[0]||document.body);",
-    '  if(!first){alert("Строки с VK ID не найдены. Открой ЛК → Список учеников.");return;}',
-    "  var hs=scroller(first,true);",
-    "  if(hs){var hw=hs.scrollWidth;for(var x=0;x<=hw;x+=hs.clientWidth*0.8){hs.scrollLeft=x;await sleep(250);collect();}hs.scrollLeft=0;}",
-    "  var vs=scroller(first,false)||document.scrollingElement;",
-    "  var last=-1,stable=0;",
-    "  for(var k=0;k<300&&stable<4;k++){",
-    "    collect();",
-    "    var before=rows.size;",
-    "    var top=vs.scrollTop;",
-    "    vs.scrollTop=top+(vs.clientHeight||window.innerHeight)*0.8;",
-    "    await sleep(350);",
-    "    if(vs.scrollTop===top&&rows.size===before)stable++;else stable=0;",
-    "    last=vs.scrollTop;",
-    "  }",
-    "  collect();",
-    "  var L=[...lessons.keys()].sort(function(a,b){return a-b;});",
-    "  function parseRow(t){",
-    '    var lines=t.split("\\n").map(function(s){return s.trim();}).filter(Boolean);',
-    "    var vi=lines.findIndex(function(l){return /VK\\s*ID:/.test(l);});",
-    "    if(vi<0)return null;",
-    "    var vk=(lines[vi].match(VK)||[])[1];",
-    '    var name=lines.slice(0,vi).filter(function(l){return !/^7[\\d\\s()-]{9,}$/.test(l)&&!/^\\d+%$/.test(l);}).join(" ");',
-    "    var i=vi+1;",
-    "    if(i<lines.length&&/^7[\\d\\s()-]{9,}$/.test(lines[i]))i++;",
-    '    var res="",sd="",taken=0;',
-    "    while(i<lines.length&&taken<2&&/^\\d+%$/.test(lines[i])){if(!taken)res=lines[i];else sd=lines[i];taken++;i++;}",
-    "    var cells=[];",
-    "    while(i<lines.length){",
-    "      var l=lines[i];",
-    "      if(/^\\d+%$/.test(l)){var c=l;i++;",
-    '        if(i<lines.length){if(/^\\d{2}\\.\\d{2}\\.\\d{4}/.test(lines[i])){c+=" "+lines[i];i++;}else if(lines[i]==="-/-"){i++;}}',
-    "        cells.push(c);}",
-    "      else if(/^\\d{2}\\.\\d{2}\\.\\d{4}/.test(l)){cells.push(l);i++;}",
-    '      else if(l==="-/-"){cells.push("-/-");i++;}',
-    "      else break;",
-    "    }",
-    '    return {name:name||("id"+vk),vk:vk,res:res,sd:sd,cells:cells};',
-    "  }",
-    '  var header=["Имя","VK ID","Результ.","Сдав."].concat(L.map(function(n){return lessons.get(n);}));',
-    '  var out=[header.join("\\t")],bad=0;',
-    "  rows.forEach(function(t){",
-    "    var p=parseRow(t);if(!p)return;",
-    "    if(p.cells.length!==L.length)bad++;",
-    '    while(p.cells.length<L.length)p.cells.push("");',
-    '    out.push([p.name,p.vk,p.res,p.sd].concat(p.cells.slice(0,L.length)).join("\\t"));',
-    "  });",
-    '  var tsv=out.join("\\n");',
-    '  var msg="Учеников: "+(out.length-1)+", уроков: "+L.length+(bad?(", неровных строк: "+bad):"")+". Вставь в слот (Ctrl+V).";',
-    '  try{await navigator.clipboard.writeText(tsv);console.log("✓ "+msg);}catch(e){window.prompt("Скопируй вручную (Ctrl+C):",tsv);}',
-    "  alert(msg);",
+    '  const tsv = lines.join("\\n");',
+    "",
+    "  // ================================================================",
+    "  // ===== БЛОК КОПИРОВАНИЯ (ИСПРАВЛЕН). Находится здесь, в конце =====",
+    "  // ===== консольного скрипта. В repet.js его нет и не нужно.    =====",
+    "  // ================================================================",
+    "  window.__tsv = tsv; // данные всегда доступны для ручного copy(__tsv)",
+    "",
+    "  const saveFile = () => {",
+    '    const a = document.createElement("a");',
+    '    a.href = URL.createObjectURL(new Blob(["\\uFEFF" + tsv], { type: "text/tab-separated-values;charset=utf-8" }));',
+    "    a.download = `journal_stream${streamId}_M${mod.order_id}.tsv`;",
+    "    document.body.appendChild(a);",
+    "    a.click();",
+    "    a.remove();",
+    "    setTimeout(() => URL.revokeObjectURL(a.href), 5000);",
+    "  };",
+    "  window.__tsvFile = saveFile; // скачать файлом в любой момент: __tsvFile()",
+    "",
+    "  let via = null;",
+    '  if (!via) try { await navigator.clipboard.writeText(tsv); via = "navigator.clipboard"; } catch {}',
+    '  if (!via) try { if (typeof copy === "function") { copy(tsv); via = "copy()"; } } catch {}',
+    "  if (!via) try {",
+    '    const ta = document.createElement("textarea");',
+    "    ta.value = tsv;",
+    '    ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";',
+    "    document.body.appendChild(ta);",
+    "    ta.focus({ preventScroll: true });",
+    "    ta.select();",
+    '    if (document.execCommand("copy")) via = "execCommand";',
+    "    ta.remove();",
+    "  } catch {}",
+    '  if (!via) { saveFile(); via = "скачан .tsv файл"; }',
+    "  // ================================================================",
+    "",
+    "  console.log(tsv); // запасной вариант: правый клик по строке → Copy string contents",
+    "  console.table(cols.map(c => ({ order: c.order, lesson_id: c.lessonId, homework_id: c.hwId, title: c.title, hw: c.name })));",
+    "  console.log(`Готово: ${students.length}/${total} учеников, модуль М${mod.order_id}, колонок ДЗ: ${cols.length}. Копирование: ${via}. Страховка: copy(__tsv), файл: __tsvFile()`);",
     "})();",
   ].join("\n");
 
